@@ -1,0 +1,42 @@
+// Sipeed Tang Nano 9K: GW1NR-LV9QN88PC6/I5 (GW1NR-9C).
+// Package pin numbers. External UART and PWM use the exposed 3.3 V BANK2 GPIO.
+
+// 27 MHz onboard oscillator
+IO_LOC "clk_27m" 52;
+IO_PORT "clk_27m" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+
+// Onboard active-low buttons, BANK3 (1.8 V)
+IO_LOC "btn_rst_n" 4;
+IO_PORT "btn_rst_n" IO_TYPE=LVCMOS18 PULL_MODE=UP;
+IO_LOC "btn_kill_n" 3;
+IO_PORT "btn_kill_n" IO_TYPE=LVCMOS18 PULL_MODE=UP;
+
+// External ESP32-S3 3.3 V UART (115200 8N1)
+IO_LOC "esp_uart_rx" 25;
+IO_PORT "esp_uart_rx" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "esp_uart_tx" 26;
+IO_PORT "esp_uart_tx" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=4;
+
+// Four motor-driver logic outputs (active high)
+IO_LOC "motor_pwm[0]" 27;
+IO_PORT "motor_pwm[0]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN DRIVE=4;
+IO_LOC "motor_pwm[1]" 28;
+IO_PORT "motor_pwm[1]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN DRIVE=4;
+IO_LOC "motor_pwm[2]" 29;
+IO_PORT "motor_pwm[2]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN DRIVE=4;
+IO_LOC "motor_pwm[3]" 30;
+IO_PORT "motor_pwm[3]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN DRIVE=4;
+
+// Six active-low onboard indicator LEDs (1.8 V bank)
+IO_LOC "leds_n[0]" 10;
+IO_PORT "leds_n[0]" IO_TYPE=LVCMOS18 PULL_MODE=NONE DRIVE=4;
+IO_LOC "leds_n[1]" 11;
+IO_PORT "leds_n[1]" IO_TYPE=LVCMOS18 PULL_MODE=NONE DRIVE=4;
+IO_LOC "leds_n[2]" 13;
+IO_PORT "leds_n[2]" IO_TYPE=LVCMOS18 PULL_MODE=NONE DRIVE=4;
+IO_LOC "leds_n[3]" 14;
+IO_PORT "leds_n[3]" IO_TYPE=LVCMOS18 PULL_MODE=NONE DRIVE=4;
+IO_LOC "leds_n[4]" 15;
+IO_PORT "leds_n[4]" IO_TYPE=LVCMOS18 PULL_MODE=NONE DRIVE=4;
+IO_LOC "leds_n[5]" 16;
+IO_PORT "leds_n[5]" IO_TYPE=LVCMOS18 PULL_MODE=NONE DRIVE=4;

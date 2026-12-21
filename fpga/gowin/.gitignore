@@ -1,0 +1,5 @@
+# Gowin generated implementation and user-specific project metadata.
+impl/
+*.gprj.user
+*.gprj.bak
+*.log
