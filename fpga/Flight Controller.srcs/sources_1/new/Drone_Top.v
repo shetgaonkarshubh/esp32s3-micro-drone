@@ -5,7 +5,8 @@ module Drone_Top #(
     parameter integer PWM_WIDTH      = 10,
     parameter integer MAX_DUTY       = 1023,       // 26.37 kHz @ 27 MHz
     parameter integer WDT_CYCLES     = 1_350_000,  // 50 ms @ 27 MHz
-    parameter integer FIFO_SYNC_READ = 1
+    parameter integer FIFO_SYNC_READ = 1, // Existing FIFO_Buffer uses synchronous reads
+    parameter integer UART_BAUD      = 115_200
 ) (
     input  wire       clk_27m,      // Tang Nano 9K Pin 52
     input  wire       btn_rst_n,    // Tang Nano 9K Pin 4 (S2, active-low)
@@ -63,9 +64,9 @@ module Drone_Top #(
 
     // -------------------------------------------------------------------------
     // 1. Existing Module: Bench Kill Button Debouncer
-    //    (Adjust port names to match your Debouncer.v)
+    // Synchronizes and debounces the active-low physical kill button.
     // -------------------------------------------------------------------------
-    Debouncer u_kill_debouncer (
+    Debouncer #(.CLK_FREQ(CLK_FREQ)) u_kill_debouncer (
         .clk     (clk_27m),
         .rst_n   (rst_n),
         .btn_in  (~btn_kill_n), // Convert active-low S1 to active-high kill
@@ -74,10 +75,9 @@ module Drone_Top #(
 
     // -------------------------------------------------------------------------
     // 2. Existing Module: UART + TX/RX Synchronous FIFOs
-    //    (Adjust port names & baud divisor to match your UART_FIFO_Top.v;
-    //     for 0% baud error at 27 MHz 16x oversampling, use 187,500 or 562,500 baud)
+    // 8N1 UART with a fractional sampling clock and synchronous FIFOs.
     // -------------------------------------------------------------------------
-    UART_FIFO_Top u_esp32_uart (
+    UART_FIFO_Top #(.CLK_FREQ(CLK_FREQ), .UART_BAUD(UART_BAUD)) u_esp32_uart (
         .clk       (clk_27m),
         .rst_n     (rst_n),
         .rx        (esp_uart_rx),
@@ -119,7 +119,7 @@ module Drone_Top #(
 
     // -------------------------------------------------------------------------
     // 4. Existing Module: 50 ms Hardware Watchdog Timer
-    //    (Feed kick/clear ONLY from CRC-verified pkt_valid; adjust port names)
+    // Feed kick only from CRC-verified pkt_valid.
     // -------------------------------------------------------------------------
     Watchdog_Timer #(
         .TIMEOUT_CYCLES (WDT_CYCLES)
@@ -175,18 +175,22 @@ module Drone_Top #(
 
     // -------------------------------------------------------------------------
     // 7. Existing Module: 4-Channel Brushed Motor PWM
-    //    (Adjust port names to match your Motor_PWM_4CH.v)
+    // Existing four-channel driver, configured for PWM_WIDTH counter bits.
     // -------------------------------------------------------------------------
-    Motor_PWM_4CH #(
-        .PWM_WIDTH (PWM_WIDTH)
-    ) u_motor_pwm (
-        .clk    (clk_27m),
-        .rst_n  (rst_n),
-        .duty_1 (m1_safe),
-        .duty_2 (m2_safe),
-        .duty_3 (m3_safe),
-        .duty_4 (m4_safe),
-        .pwm_out(raw_motor_pwm)
+    Motor_PWM_4CH #(.R(PWM_WIDTH)) u_motor_pwm (
+        .clk         (clk_27m),
+        .reset_n     (rst_n && pwm_en),
+        .enable      (pwm_en),
+        .FINAL_VALUE (15'd0), // One PWM counter step per clock
+        .duty_M1     ({1'b0, m1_safe}),
+        .duty_M2     ({1'b0, m2_safe}),
+        .duty_M3     ({1'b0, m3_safe}),
+        .duty_M4     ({1'b0, m4_safe}),
+        .duty_error  (),
+        .pwm_M1      (raw_motor_pwm[0]),
+        .pwm_M2      (raw_motor_pwm[1]),
+        .pwm_M3      (raw_motor_pwm[2]),
+        .pwm_M4      (raw_motor_pwm[3])
     );
 
     // Final hard output clamp so MOSFET gates stay LOW whenever disarmed/faulted

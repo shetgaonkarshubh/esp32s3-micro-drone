@@ -21,7 +21,7 @@
 
 
 module UART_Transmitter
-#(parameter DBITS=8, SB_TICK=16)(
+#(parameter DBITS=8, SB_TICK=16, PARITY_ENABLE=1)(
 input s_tick,
 input [DBITS-1:0] tx_din,
 input tx_start,
@@ -105,7 +105,7 @@ output reg tx_done_tick
     b_next={b_reg>>1};
     if(n_reg==(DBITS-1))
     begin
-    state_next=parity;
+    state_next=PARITY_ENABLE ? parity : stop;
     end
     else
     begin

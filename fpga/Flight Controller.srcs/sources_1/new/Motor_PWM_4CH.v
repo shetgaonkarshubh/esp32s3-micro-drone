@@ -20,17 +20,17 @@
 //////////////////////////////////////////////////////////////////////////////////
 
 
-module Motor_PWM_4CH(
+module Motor_PWM_4CH #(parameter R=8)(
 input clk,
 input reset_n,
 input enable,
 input [14:0]FINAL_VALUE,
-input [8:0] duty_M1,duty_M2,duty_M3,duty_M4,
+input [R:0] duty_M1,duty_M2,duty_M3,duty_M4,
 output [3:0] duty_error,
 output pwm_M1,pwm_M2,pwm_M3,pwm_M4
     );
     
-   Steroid_PWM DUT0(
+   Steroid_PWM #(.R(R)) DUT0(
 .clk(clk),
 .reset_n(reset_n),
 .duty(duty_M1),
@@ -39,7 +39,7 @@ output pwm_M1,pwm_M2,pwm_M3,pwm_M4
 .pwm_out(pwm_M1),
 .duty_error(duty_error[0])
 );
-   Steroid_PWM DUT1(
+   Steroid_PWM #(.R(R)) DUT1(
 .clk(clk),
 .reset_n(reset_n),
 .duty(duty_M2),
@@ -48,7 +48,7 @@ output pwm_M1,pwm_M2,pwm_M3,pwm_M4
 .pwm_out(pwm_M2),
 .duty_error(duty_error[1])
 );
-   Steroid_PWM DUT2(
+   Steroid_PWM #(.R(R)) DUT2(
 .clk(clk),
 .reset_n(reset_n),
 .duty(duty_M3),
@@ -57,7 +57,7 @@ output pwm_M1,pwm_M2,pwm_M3,pwm_M4
 .pwm_out(pwm_M3),
 .duty_error(duty_error[2])
 );
-   Steroid_PWM DUT3(
+   Steroid_PWM #(.R(R)) DUT3(
 .clk(clk),
 .reset_n(reset_n),
 .duty(duty_M4),

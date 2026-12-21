@@ -45,24 +45,25 @@ begin
 state_next=state_reg;
 case(state_reg)
 s0:if(~noise)
-state_reg=s0;
+state_next=s0;
 else
-state_reg=s1;
+state_next=s1;
 s1:if(~noise)
-state_reg=s0;
+state_next=s0;
 else if(noise & ~timer_done)
-state_reg=s1;
-else state_reg=s2;
+state_next=s1;
+else state_next=s2;
 s2:if(noise)
-state_reg=s2;
+state_next=s2;
 else
-state_reg=s3;
+state_next=s3;
 s3:if(~noise&~timer_done)
-state_reg=s3;
+state_next=s3;
 else if(noise)
-state_reg=s2;
+state_next=s2;
 else if(~noise&timer_done)
-state_reg=s0;
+state_next=s0;
+default: state_next=s0;
 endcase
 end
 assign timer_reset = (state_reg==s0 | state_reg==s2);

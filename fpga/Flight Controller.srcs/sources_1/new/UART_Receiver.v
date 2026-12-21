@@ -21,7 +21,7 @@
 
 
 module UART_Receiver
-#(parameter DBITS=8, SB_TICK=16)(
+#(parameter DBITS=8, SB_TICK=16, PARITY_ENABLE=1)(
 input rx,
 input clk, reset_n,
 input s_tick,
@@ -82,7 +82,7 @@ output ParityError
             if(s_reg == 7) begin
             s_next = 0;
              n_next = 0;
-             state_next = data;
+             state_next = rx ? idle : data;
              end else begin
              s_next = s_reg + 1;
                     end
@@ -95,7 +95,7 @@ output ParityError
     s_next = 0;
     b_next = {rx, b_reg[DBITS-1:1]};  //shift right
     if (n_reg == (DBITS-1)) begin
-        state_next = parity;
+        state_next = PARITY_ENABLE ? parity : stop;
    end else begin
        n_next = n_reg + 1;
          end 
@@ -118,7 +118,7 @@ output ParityError
             stop: begin
     if(s_tick == 1) begin
     if(s_reg == (SB_TICK-1)) begin 
-    rx_done_tick = 1;
+    rx_done_tick = rx && (!PARITY_ENABLE || (p_reg == ^b_reg));
     state_next = idle; 
     end else begin
             s_next = s_reg + 1;
@@ -127,7 +127,7 @@ output ParityError
             end
         endcase
     end
-    assign ParityError=(p_reg!=b_reg)?1'b1:1'b0;
+    assign ParityError=PARITY_ENABLE && (p_reg != ^b_reg);
     assign rx_dout = b_reg;
 
 endmodule
