@@ -35,13 +35,13 @@ module UART#(parameter DBITS=8, SB_TICK=16,FINAL_VALUE=175)(
     );
 wire s_tick;
 
-BaudRateGen DUT0(
+BaudRateGen #(.FINAL_VALUE(FINAL_VALUE)) DUT0(
 .clk(clk),
 .reset_n(reset_n),
 .s_tick(s_tick)
 );
 
-UART_Receiver DUT1(
+UART_Receiver #(.DBITS(DBITS), .SB_TICK(SB_TICK)) DUT1(
 .rx(rx),
 .clk(clk),
 .reset_n(reset_n),
@@ -50,7 +50,7 @@ UART_Receiver DUT1(
 .rx_dout(rx_dout)
    );
 
-UART_Transmitter DUT2(
+UART_Transmitter #(.DBITS(DBITS), .SB_TICK(SB_TICK)) DUT2(
 .tx_din(tx_din),
 .tx_start(tx_start),
 .reset_n(reset_n),

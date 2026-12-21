@@ -64,6 +64,7 @@ output reg tx_done_tick
     always@(*)
     begin
     tx_done_tick=1'b0;
+    tx=1'b1;
     state_next = state_reg;
     b_next = b_reg;
      n_next = n_reg;

@@ -41,13 +41,14 @@ output p_edge,n_edge,_edge
     state_next=state_reg;
    case(state_reg)
    s0:if(~level)
-   state_reg=s0;
+   state_next=s0;
    else 
-   state_reg=s1;
+   state_next=s1;
    s1:if(level)
-   state_reg=s1;
+   state_next=s1;
    else
-   state_reg=s0;
+   state_next=s0;
+   default: state_next=s0;
    endcase
     end
     assign p_edge = (state_reg==0) & (level==1);

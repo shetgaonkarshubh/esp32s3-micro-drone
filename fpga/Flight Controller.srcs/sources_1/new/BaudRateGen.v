@@ -26,7 +26,8 @@ input clk, reset_n,
 output reg s_tick
     );
     
-    reg [7:0] R_reg, R_next;
+    localparam BITS = (FINAL_VALUE > 0) ? $clog2(FINAL_VALUE + 1) : 1;
+    reg [BITS-1:0] R_reg, R_next;
     
     always@(posedge clk, negedge reset_n)
     begin

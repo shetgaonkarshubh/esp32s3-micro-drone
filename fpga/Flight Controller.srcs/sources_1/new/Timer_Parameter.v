@@ -27,7 +27,7 @@ input reset_n,
 input enable,
 output done
     );
-    localparam BITS=$clog2(FINAL_VALUE);
+    localparam BITS = (FINAL_VALUE > 0) ? $clog2(FINAL_VALUE + 1) : 1;
     reg [BITS-1:0]Q_reg,Q_next;
     always@(posedge clk, negedge reset_n)
     begin
