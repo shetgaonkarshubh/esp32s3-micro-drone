@@ -1,0 +1,17 @@
+# PlatformIO / ESP-IDF build artifacts
+.pio/
+build/
+managed_components/
+sdkconfig
+sdkconfig.*
+!sdkconfig.defaults
+dependencies.lock
+
+# IDE & OS
+.vscode/
+*.swp
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
