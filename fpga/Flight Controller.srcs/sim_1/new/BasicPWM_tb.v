@@ -1,86 +1,47 @@
-module BasicPWM_tb();
+`timescale 1ns / 1ps
 
-reg clk;
-reg reset_n;
-reg enable;
-reg [8:0] duty;
-wire pwm_out;
+module BasicPWM_tb #(parameter STANDALONE = 1)(output reg done = 0);
+    reg clk = 0;
+    initial while (!done) #5 clk = ~clk;
 
-integer errors;
+    reg rst_n = 0, enable = 0;
+    reg [4:0] duty = 0;
+    wire pwm;
+    reg held_level;
+    integer high_count, i;
+    BasicPWM #(.R(4)) dut(clk, rst_n, enable, duty, pwm);
+    task check_frame;
+        input [4:0] command;
+        begin
+            @(negedge clk); duty = command;
+            high_count = 0;
+            for (i=0;i<16;i=i+1) begin
+                @(negedge clk);
+                if (pwm === 1'b1) high_count=high_count+1;
+                else if (pwm !== 1'b0) $fatal(1,"BasicPWM unknown output");
+            end
+            if (high_count != command) $fatal(1,"BasicPWM duty %d expected %d",high_count,command);
+        end
+    endtask
 
-BasicPWM DUT0(
-    .clk(clk),
-    .reset_n(reset_n),
-    .enable(enable),
-    .duty(duty),
-    .pwm_out(pwm_out)
-);
-
-// Clock generation
-always #5 clk = ~clk;
-
-// Self-checking task
-task Check_PWM;
-    input [8:0] duty_value;
-    integer i;
-    integer high_count;
-    integer unknown_count;
-
-    begin
-        @(negedge clk);
-        duty = duty_value;
-        high_count = 0;
-        unknown_count = 0;
-
-        // Observe one complete PWM period
-        for(i = 0; i < 256; i = i + 1) begin
+    initial begin
+        repeat(3) @(negedge clk); rst_n = 1; enable = 1;
+        check_frame(0); check_frame(1); check_frame(8); check_frame(15); check_frame(16);
+        check_frame(8);
+        enable = 0; held_level = pwm;
+        repeat(20) begin
             @(negedge clk);
-
-            if(pwm_out === 1'b1)
-                high_count = high_count + 1;
-            else if(pwm_out !== 1'b0)
-                unknown_count = unknown_count + 1;
+            if(pwm !== held_level) $fatal(1,"BasicPWM enable must hold phase");
         end
-
-        // Compare actual and expected output
-        if(high_count !== duty_value || unknown_count != 0) begin
-            $display("FAIL | Expected = %0d | Actual = %0d | Unknown = %0d", duty_value, high_count, unknown_count);
-            errors = errors + 1;
-        end
-        else begin
-            $display("PASS | Expected = %0d | Actual = %0d", duty_value, high_count);
-        end
+        rst_n = 0; @(negedge clk);
+        if(pwm !== 1) $fatal(1,"BasicPWM reset phase");
+        $display("PASS: BasicPWM_tb");
+        done = 1;
+        if (STANDALONE) $finish;
     end
-endtask
 
-// Test stimulus
-initial begin
-
-    clk = 1'b0;
-    reset_n = 1'b0;
-    enable = 1'b0;
-    duty = 9'd0;
-    errors = 0;
-
-    // Reset
-    repeat(2) @(negedge clk);
-    reset_n = 1'b1;
-    enable = 1'b1;
-
-    // Test different duty cycles
-    Check_PWM(9'd0);        // 0%
-    Check_PWM(9'd64);       // 25%
-    Check_PWM(9'd128);      // 50%
-    Check_PWM(9'd192);      // 75%
-    Check_PWM(9'd256);      // 100%
-
-    // Final result
-    if(errors == 0)
-        $display("ALL TESTS PASSED");
-    else
-        $display("TOTAL FAILED TESTS = %0d", errors);
-
-    $finish;
-end
-
+    initial begin
+        #1000000;
+        if (!done) $fatal(1, "BasicPWM_tb timed out");
+    end
 endmodule

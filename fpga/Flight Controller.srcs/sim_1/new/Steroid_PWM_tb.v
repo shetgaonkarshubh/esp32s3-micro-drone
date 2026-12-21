@@ -1,108 +1,46 @@
 `timescale 1ns / 1ps
-//////////////////////////////////////////////////////////////////////////////////
-// Company: 
-// Engineer: 
-// 
-// Create Date: 12/19/2026 03:58:12 PM
-// Design Name: 
-// Module Name: Steroid_PWM_tb
-// Project Name: 
-// Target Devices: 
-// Tool Versions: 
-// Description: 
-// 
-// Dependencies: 
-// 
-// Revision:
-// Revision 0.01 - File Created
-// Additional Comments:
-// 
-//////////////////////////////////////////////////////////////////////////////////
 
+module Steroid_PWM_tb #(parameter STANDALONE = 1)(output reg done = 0);
+    reg clk = 0;
+    initial while (!done) #5 clk = ~clk;
 
-module Steroid_PWM_tb();
-reg clk;
-reg reset_n;
-reg [8:0] duty;
-reg [14:0]FINAL_VALUE;
-reg enable;
-wire pwm_out;
-wire duty_error;
-integer errors;
+    reg rst_n=0,enable=0;
+    reg [4:0] duty=0;
+    reg [14:0] terminal=2;
+    wire pwm,error;
+    integer count,i;
+    Steroid_PWM #(.R(4)) dut(clk,rst_n,duty,terminal,enable,pwm,error);
+    task check_pwm;
+        input [4:0] command;
+        input expected_error;
+        input integer expected_high;
+        begin
+            duty=command;
+            repeat(100) @(negedge clk);
+            count=0;
+            for(i=0;i<48;i=i+1) begin
+                @(negedge clk);
+                if (pwm===1) count=count+1;
+                else if(pwm!==0) $fatal(1,"Steroid_PWM unknown");
+            end
+            if(error!==expected_error || count!=expected_high)
+                $fatal(1,"Steroid_PWM duty %d high %d error %b",command,count,error);
+        end
+    endtask
 
+    initial begin
+        repeat(3) @(negedge clk); rst_n=1; enable=1;
+        check_pwm(0,0,0); check_pwm(1,0,3); check_pwm(8,0,24);
+        check_pwm(16,0,48); check_pwm(17,1,0); check_pwm(16,0,48);
+        enable=0; @(negedge clk);
+        if(pwm!==0) $fatal(1,"Steroid_PWM enable gate");
+        $display("PASS: Steroid_PWM_tb");
+        done = 1;
+        if (STANDALONE) $finish;
+    end
 
-Steroid_PWM DUT0(
-.clk(clk),
-.reset_n(reset_n),
-.duty(duty),
-.FINAL_VALUE(FINAL_VALUE),
-.enable(enable),
-.pwm_out(pwm_out),
-.duty_error(duty_error)
-);
-
-//Clock
-always #5 clk=~clk;
-
-//Function
-task Check_PWM;
-input [8:0]duty_value;
-integer i;
-integer high_count;
-integer unknown_count;
-
-begin
-@(negedge clk)
-duty=duty_value;
-
-repeat(256) @(negedge clk);
-
-high_count=0;
-unknown_count=0;
-
-for(i=0;i<256;i=i+1) begin
-    @(negedge clk);
-    if(pwm_out===1'b1)
-        high_count = high_count+1'b1;
-    else if(pwm_out!==1'b0)
-        unknown_count = unknown_count+1'b1;
-end
-
-if(high_count==duty_value && unknown_count==0)begin
-$display("Passed Test, %0d is the High Count.", high_count);
-end
-else begin
-$display("Failed Test, %0d is the High Count.", high_count);
-errors=errors+1;
-end
-end
-endtask
-
-
-initial begin 
-clk=1'b0;
-reset_n=1'b0;
-duty=9'b0;
-FINAL_VALUE=15'b0;
-enable=1'b0;
-errors=1'b0;
-
-repeat(2)   @(negedge clk);
-reset_n=1'b1;
-enable=1'b1;
-
-    Check_PWM(9'd0);        // 0%
-    Check_PWM(9'd64);       // 25%
-    Check_PWM(9'd128);      // 50%
-    Check_PWM(9'd192);      // 75%
-    Check_PWM(9'd256);      // 100%
-
-    if(errors == 0)
-        $display("ALL TESTS PASSED");
-    else
-        $display("TOTAL FAILED TESTS = %0d", errors);
-
-    $finish;
-end
-
+    initial begin
+        #1000000;
+        if (!done) $fatal(1, "Steroid_PWM_tb timed out");
+    end
 endmodule
