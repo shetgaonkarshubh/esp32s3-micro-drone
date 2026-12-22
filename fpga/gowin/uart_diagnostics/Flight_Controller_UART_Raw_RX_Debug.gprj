@@ -1,0 +1,29 @@
+<?xml version="1" encoding="UTF-8"?>
+<!DOCTYPE gowin-fpga-project>
+<Project>
+    <Template>FPGA</Template>
+    <Version>5</Version>
+    <Device name="GW1NR-9C" pn="GW1NR-LV9QN88PC6/I5">gw1nr9c-004</Device>
+    <FileList>
+        <File path="../../Flight Controller.srcs/sources_1/new/Arming_FSM.v" type="file.verilog" enable="1"/>
+        <File path="../../Flight Controller.srcs/sources_1/new/CRC_Checker.v" type="file.verilog" enable="1"/>
+        <File path="../../Flight Controller.srcs/sources_1/new/Debouncer.v" type="file.verilog" enable="1"/>
+        <File path="../../Flight Controller.srcs/sources_1/new/Delayed_Debouncer_FSM.v" type="file.verilog" enable="1"/>
+        <File path="../../Flight Controller.srcs/sources_1/new/Drone_Top.v" type="file.verilog" enable="1"/>
+        <File path="../../Flight Controller.srcs/sources_1/new/ESP32_RX_Controller.v" type="file.verilog" enable="1"/>
+        <File path="../../Flight Controller.srcs/sources_1/new/ESP32_TX_Controller.v" type="file.verilog" enable="1"/>
+        <File path="../../Flight Controller.srcs/sources_1/new/Failsafe_Controller.v" type="file.verilog" enable="1"/>
+        <File path="../../Flight Controller.srcs/sources_1/new/FIFO_Buffer.v" type="file.verilog" enable="1"/>
+        <File path="../../Flight Controller.srcs/sources_1/new/Motor_PWM_4CH.v" type="file.verilog" enable="1"/>
+        <File path="../../Flight Controller.srcs/sources_1/new/Steroid_PWM.v" type="file.verilog" enable="1"/>
+        <File path="../../Flight Controller.srcs/sources_1/new/timer_input.v" type="file.verilog" enable="1"/>
+        <File path="../../Flight Controller.srcs/sources_1/new/UART_FIFO_Top.v" type="file.verilog" enable="1"/>
+        <File path="../../Flight Controller.srcs/sources_1/new/UART_Receiver.v" type="file.verilog" enable="1"/>
+        <File path="../../Flight Controller.srcs/sources_1/new/UART_Transmitter.v" type="file.verilog" enable="1"/>
+        <File path="../../Flight Controller.srcs/sources_1/new/Watchdog_Timer.v" type="file.verilog" enable="1"/>
+        <File path="../TangNano9K_Top.v" type="file.verilog" enable="1"/>
+        <File path="TangNano9K_UART_Debug.cst" type="file.cst" enable="1"/>
+        <File path="../TangNano9K.sdc" type="file.sdc" enable="1"/>
+        <File path="UART_Raw_RX_Debug_Top.v" type="file.verilog" enable="1"/>
+    </FileList>
+</Project>
