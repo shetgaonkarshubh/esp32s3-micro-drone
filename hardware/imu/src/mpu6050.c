@@ -53,7 +53,7 @@ static esp_err_t i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t val) {
 
 static esp_err_t i2c_read_regs(uint8_t addr, uint8_t start_reg, uint8_t *dst, size_t len) {
     return i2c_master_write_read_device(
-        MPU6050_I2C_PORT, addr, &start_reg, 1, dst, len, pdMS_TO_TICKS(20));
+        MPU6050_I2C_PORT, addr, &start_reg, 1, dst, len, pdMS_TO_TICKS(8));
 }
 
 void mpu6050_scan_bus(void) {
@@ -110,7 +110,8 @@ esp_err_t mpu6050_init(mpu6050_dev_t *dev, float loop_hz, float lpf_cutoff_hz) {
     ESP_LOGI(TAG, "WHO_AM_I = 0x%02X (addr 0x%02X)", dev->who_am_i, dev->addr);
     if (dev->who_am_i != 0x68 && dev->who_am_i != 0x70 &&
         dev->who_am_i != 0x72 && dev->who_am_i != 0x98) {
-        ESP_LOGW(TAG, "Unexpected WHO_AM_I (0x%02X), continuing anyway...", dev->who_am_i);
+        ESP_LOGE(TAG, "Unsupported WHO_AM_I (0x%02X)", dev->who_am_i);
+        return ESP_ERR_INVALID_RESPONSE;
     }
 
     // Wake up chip, select PLL with X-axis gyro reference
@@ -174,31 +175,46 @@ static esp_err_t mpu6050_read_raw_scaled(mpu6050_dev_t *dev,
 }
 
 esp_err_t mpu6050_calibrate_gyro(mpu6050_dev_t *dev, int samples, int delay_ms) {
-    ESP_LOGI(TAG, "Calibrating gyro (%d samples)... keep IMU flat & still!", samples);
-    dev->gyro_bias_dps[0] = 0.0f;
-    dev->gyro_bias_dps[1] = 0.0f;
-    dev->gyro_bias_dps[2] = 0.0f;
     dev->calibrated = false;
+    if (samples <= 0 || delay_ms < 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    ESP_LOGI(TAG, "Calibrating gyro (%d samples)... keep IMU flat & still!", samples);
+    memset(dev->gyro_bias_dps, 0, sizeof(dev->gyro_bias_dps));
 
     double sum[3] = {0.0, 0.0, 0.0};
+    double squares[3] = {0.0, 0.0, 0.0};
     int valid = 0;
-
     for (int i = 0; i < samples; i++) {
         float a[3], g[3], t;
         if (mpu6050_read_raw_scaled(dev, a, g, &t) == ESP_OK) {
-            sum[0] += g[0];
-            sum[1] += g[1];
-            sum[2] += g[2];
+            float norm = sqrtf(a[0]*a[0] + a[1]*a[1] + a[2]*a[2]);
+            if (norm < 0.85f || norm > 1.15f) {
+                ESP_LOGE(TAG, "Gyro calibration aborted: acceleration outside stationary range.");
+                return ESP_FAIL;
+            }
+            for (unsigned axis = 0; axis < 3; ++axis) {
+                sum[axis] += g[axis];
+                squares[axis] += (double)g[axis] * g[axis];
+            }
             valid++;
         }
         vTaskDelay(pdMS_TO_TICKS(delay_ms));
     }
 
-    if (valid == 0) {
-        ESP_LOGE(TAG, "Gyro calibration failed: 0 valid samples.");
+    if (valid == 0 || valid < samples - samples / 10) {
+        ESP_LOGE(TAG, "Gyro calibration failed: %d/%d valid samples.", valid, samples);
         return ESP_FAIL;
     }
-
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        double mean = sum[axis] / valid;
+        double variance = fmax(0.0, squares[axis] / valid - mean * mean);
+        if (fabs(mean) > 10.0 || variance > 4.0) {
+            ESP_LOGE(TAG, "Gyro calibration failed: movement or excessive bias on axis %u.",
+                     axis);
+            return ESP_FAIL;
+        }
+    }
     dev->gyro_bias_dps[0] = (float)(sum[0] / valid);
     dev->gyro_bias_dps[1] = (float)(sum[1] / valid);
     dev->gyro_bias_dps[2] = (float)(sum[2] / valid);

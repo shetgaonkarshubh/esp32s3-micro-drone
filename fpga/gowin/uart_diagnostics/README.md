@@ -17,11 +17,11 @@ The telemetry diagnostic decodes the FPGA's outgoing 6-byte status frames and re
 
 ## Link wiring and interpretation
 
-* ESP32-S3 GPIO17 (UART1 TX) -> FPGA package pin 25 (left header position 5 from USB-C end).
+* ESP32-S3 GPIO16 (UART1 TX) -> FPGA package pin 25 (left header position 5 from USB-C end).
 * FPGA package pin 26 (left header position 6) -> ESP32-S3 GPIO18 (UART1 RX).
 * Common GND. Both UARTs use 115200 baud, 8N1, 3.3 V logic.
 
-Run the companion `communication/uart_link_test` ESP32 firmware. The ESP32 board header marked TX/RX typically refers to UART0 console GPIO43/44, so use the numbered GPIO17/18 pins configured by the test.
+Run the companion `communication/uart_link_test` ESP32 firmware. The ESP32 board header marked TX/RX typically refers to UART0 console GPIO43/44, so use the numbered GPIO16/18 pins configured by the test.
 
 Valid telemetry with the watchdog constantly asserted indicates that valid command frames are missing. Raw console text on pin 25 indicates a UART0 connection; zero bytes indicates no observed electrical activity. A successful link has valid telemetry, advancing sequence numbers, and watchdog transitions as the ESP32 stops and restarts commands.
 

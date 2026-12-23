@@ -10,6 +10,18 @@ int main(void) {
     assert(memcmp(command, command_expected, sizeof(command)) == 0);
     assert(fpga_crc8((const uint8_t *)"123456789", 9) == 0xf4);
 
+    const uint16_t active_motor[4] = {0, 1, 512, 2000};
+    fpga_make_command(command, COMMAND_ARM, active_motor);
+    const uint8_t expected_active[] = {0xAA, 0x55, 0x01, 0, 0, 1, 0, 0, 2, 0xFF, 3};
+    assert(memcmp(command, expected_active, sizeof(expected_active)) == 0);
+    assert(command[11] == fpga_crc8(expected_active + 2, 9));
+    fpga_make_command(command, COMMAND_ESTOP | COMMAND_ARM, active_motor);
+    assert(command[2] == (COMMAND_ESTOP | COMMAND_ARM));
+    for (unsigned i = 3; i < 11; ++i) assert(command[i] == 0);
+    fpga_make_command(command, COMMAND_CLEAR_FAULT, active_motor);
+    assert(command[2] == COMMAND_CLEAR_FAULT);
+    for (unsigned i = 3; i < 11; ++i) assert(command[i] == 0);
+
     fpga_parser_t parser = {0};
     fpga_telemetry_t got;
     assert(!fpga_parse_byte(&parser, 0x00, &got));

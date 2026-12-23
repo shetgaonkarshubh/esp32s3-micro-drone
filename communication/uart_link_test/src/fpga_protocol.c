@@ -13,13 +13,30 @@ uint8_t fpga_crc8(const uint8_t *data, size_t length)
     return crc;
 }
 
-void fpga_make_disarmed_command(uint8_t command[COMMAND_SIZE])
+void fpga_make_command(uint8_t command[COMMAND_SIZE], uint8_t flags,
+                       const uint16_t motor[4])
 {
-    memset(command, 0, COMMAND_SIZE);
     command[0] = 0xAA;
     command[1] = 0x55;
-    // Payload: flags=0, and four little-endian motor duties all zero.
+    command[2] = flags & 0x07;
+    for (unsigned i = 0; i < 4; ++i) {
+        // Enforce the hardware's 10-bit range and zero every disarmed command.
+        uint16_t duty = (command[2] & COMMAND_ARM) &&
+                        !(command[2] & (COMMAND_ESTOP | COMMAND_CLEAR_FAULT))
+                        ? motor[i] : 0;
+        if (duty > 1023) {
+            duty = 1023;
+        }
+        command[3 + 2*i] = (uint8_t)duty;
+        command[4 + 2*i] = (uint8_t)(duty >> 8);
+    }
     command[COMMAND_SIZE - 1] = fpga_crc8(command + 2, 9);
+}
+
+void fpga_make_disarmed_command(uint8_t command[COMMAND_SIZE])
+{
+    const uint16_t zero[4] = {0};
+    fpga_make_command(command, 0, zero);
 }
 
 bool fpga_parse_byte(fpga_parser_t *parser, uint8_t byte, fpga_telemetry_t *out)

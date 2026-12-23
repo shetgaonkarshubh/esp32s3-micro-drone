@@ -1,6 +1,6 @@
 # ESP32-S3 to Tang Nano 9K UART bench test
 
-Connect ESP32-S3 GPIO17 (TX) to Tang Nano 9K FPGA package pin 25 (RX), GPIO18 (RX) to pin 26 (TX), and GND to GND. Use 3.3 V UART signals. Use the pins labelled GPIO17 and GPIO18; the board console TX/RX labels correspond to UART0 (GPIO43/44 on the DevKitC-1). Power the boards using their USB ports and disconnect motor power during the test.
+Connect ESP32-S3 GPIO16 (TX) to Tang Nano 9K FPGA package pin 25 (RX), GPIO18 (RX) to pin 26 (TX), and GND to GND. Use 3.3 V UART signals. Use the pins labelled GPIO16 and GPIO18; the board console TX/RX labels correspond to UART0 (GPIO43/44 on the DevKitC-1). Power the boards using their USB ports and disconnect motor power during the test.
 
 Program the existing Flight Controller Tang Nano 9K bitstream with Gowin Programmer. The FPGA project already implements this UART protocol, so the test requires no HDL modifications. Select SRAM programming and the generated file at `fpga/gowin/impl/pnr/Flight_Controller_TangNano9K.fs`.
 

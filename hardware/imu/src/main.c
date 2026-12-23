@@ -84,7 +84,7 @@ void app_main(void) {
     }
 
     // 1-second gyro bias calibration (500 samples @ 2 ms)
-    mpu6050_calibrate_gyro(&s_imu, 500, 2);
+    ESP_ERROR_CHECK(mpu6050_calibrate_gyro(&s_imu, 500, 2));
 
     // Pin deterministic IMU task to Core 1
     xTaskCreatePinnedToCore(imu_task, "imu_task", 4096, NULL, 10, &s_imu_task_handle, 1);
