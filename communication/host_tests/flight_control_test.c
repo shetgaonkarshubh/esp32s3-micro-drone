@@ -150,6 +150,18 @@ static void test_failsafe_and_control(void)
     assert(output.flags == 0 && controller.arm_state == FLIGHT_WAIT_DISARM);
     zero_output(&output);
 
+    // Acknowledgement with prematurely raised throttle must also be rejected.
+    input = level_input();
+    flight_controller_init(&controller);
+    flight_controller_step(&controller, &input, &output);
+    input.pilot_arm = true;
+    flight_controller_step(&controller, &input, &output);
+    input.throttle = 1;
+    input.fpga_status = STATUS_ARMED;
+    flight_controller_step(&controller, &input, &output);
+    assert(output.flags == 0 && controller.arm_state == FLIGHT_WAIT_DISARM);
+    zero_output(&output);
+
     // Timing overrun and stale telemetry while armed are both disarming faults.
     input = level_input();
     arm(&controller, &input, &output);

@@ -72,6 +72,9 @@ static bool update_attitude(flight_controller_t *controller,
     const float accel_roll = atan2f(ay, az) * RAD_TO_DEG;
     const float accel_pitch = atan2f(-ax, sqrtf(ay * ay + az * az)) * RAD_TO_DEG;
     if (!controller->attitude_valid) {
+        if (fabsf(accel_roll) >= 75.0f || fabsf(accel_pitch) >= 75.0f) {
+            return false;
+        }
         controller->roll_deg = accel_roll;
         controller->pitch_deg = accel_pitch;
         controller->attitude_valid = true;
@@ -254,18 +257,18 @@ void flight_controller_step(flight_controller_t *controller,
         return;
     case FLIGHT_ARMING:
         controller->arming_time_s += input->dt_s;
-        if (fpga_state == STATUS_ARMED) {
-            controller->arm_state = FLIGHT_ARMED;
-            output->flags = COMMAND_ARM;
-            return; // one additional zero-duty packet on acknowledgement
-        }
-        if (input->throttle != 0 || fpga_state != STATUS_DISARMED ||
+        if (input->throttle != 0 ||
+            (fpga_state != STATUS_DISARMED && fpga_state != STATUS_ARMED) ||
             controller->arming_time_s > ARM_TIMEOUT_S ||
             fabsf(controller->roll_deg) > ARM_TILT_DEG ||
             fabsf(controller->pitch_deg) > ARM_TILT_DEG) {
             flight_controller_disarm(controller);
             return;
         }
+        if (fpga_state == STATUS_ARMED) {
+            controller->arm_state = FLIGHT_ARMED;
+        }
+        // Acknowledgement still requires zero throttle for this entire step.
         output->flags = COMMAND_ARM;
         return;
     case FLIGHT_ARMED:
