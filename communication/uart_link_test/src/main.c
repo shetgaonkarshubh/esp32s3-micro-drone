@@ -10,7 +10,7 @@
 
 static const char *TAG = "fpga_link";
 #define FPGA_UART UART_NUM_1
-#define TX_PIN 17
+#define TX_PIN 16
 #define RX_PIN 18
 #define SEND_PERIOD_US 20000
 #define SETTLE_US 150000
@@ -103,7 +103,7 @@ void app_main(void)
                                  UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
     fpga_make_disarmed_command(command);
 
-    ESP_LOGI(TAG, "UART1 GPIO17 TX -> FPGA 25; GPIO18 RX <- FPGA 26; 115200 8N1");
+    ESP_LOGI(TAG, "UART1 GPIO16 TX -> FPGA 25; GPIO18 RX <- FPGA 26; 115200 8N1");
     ESP_LOGI(TAG, "BENCH TEST: motor duties stay zero, arm and clear-fault flags stay off.");
     unsigned cycle = 0;
     while (true) {
