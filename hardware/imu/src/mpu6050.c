@@ -109,7 +109,8 @@ esp_err_t mpu6050_init(mpu6050_dev_t *dev, float loop_hz, float lpf_cutoff_hz) {
 
     ESP_LOGI(TAG, "WHO_AM_I = 0x%02X (addr 0x%02X)", dev->who_am_i, dev->addr);
     if (dev->who_am_i != 0x68 && dev->who_am_i != 0x70 &&
-        dev->who_am_i != 0x72 && dev->who_am_i != 0x98) {
+        dev->who_am_i != 0x72 && dev->who_am_i != 0x98 &&
+        dev->who_am_i != 0x75) {
         ESP_LOGE(TAG, "Unsupported WHO_AM_I (0x%02X)", dev->who_am_i);
         return ESP_ERR_INVALID_RESPONSE;
     }
@@ -135,6 +136,26 @@ esp_err_t mpu6050_init(mpu6050_dev_t *dev, float loop_hz, float lpf_cutoff_hz) {
     // ±8g full-scale
     err = i2c_write_reg(dev->addr, REG_ACCEL_CONFIG, 0x10);
     if (err != ESP_OK) return err;
+
+    // The team's GY-521 reports 0x75. Its register map and sensor readings
+    // passed a live bench test, but the exact chip variant is unidentified.
+    // Verify that its configuration actually took effect before calibration.
+    if (dev->who_am_i == 0x75) {
+        const uint8_t regs[] = {REG_PWR_MGMT_1, REG_CONFIG, REG_SMPLRT_DIV,
+                                REG_GYRO_CONFIG, REG_ACCEL_CONFIG};
+        const uint8_t expected[] = {0x01, 0x03, div, 0x18, 0x10};
+        for (unsigned i = 0; i < sizeof(regs); ++i) {
+            uint8_t actual = 0;
+            err = i2c_read_regs(dev->addr, regs[i], &actual, 1);
+            if (err != ESP_OK) return err;
+            if (actual != expected[i]) {
+                ESP_LOGE(TAG, "IMU variant 0x75 config mismatch at 0x%02X: 0x%02X",
+                         regs[i], actual);
+                return ESP_ERR_INVALID_RESPONSE;
+            }
+        }
+        ESP_LOGW(TAG, "GY-521 variant 0x75: configuration verified; calibrate before flight");
+    }
 
     for (int i = 0; i < 3; i++) {
         biquad_init_butterworth(&dev->accel_lpf[i], loop_hz, lpf_cutoff_hz);
