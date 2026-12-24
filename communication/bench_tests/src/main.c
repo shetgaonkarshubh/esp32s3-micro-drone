@@ -2,7 +2,7 @@ void run_i2c_scan(void);
 void run_i2c_register_probe(void);
 void run_imu_samples(void);
 void run_motor1(void);
-void run_motor27_wifi(void);
+void run_motors_wifi(void);
 
 void app_main(void)
 {
@@ -14,8 +14,8 @@ void app_main(void)
     run_imu_samples();
 #elif defined(BENCH_MOTOR1)
     run_motor1();
-#elif defined(BENCH_MOTOR27_WIFI)
-    run_motor27_wifi();
+#elif defined(BENCH_MOTORS_WIFI)
+    run_motors_wifi();
 #else
 #error "Select one of the bench-test PlatformIO environments."
 #endif

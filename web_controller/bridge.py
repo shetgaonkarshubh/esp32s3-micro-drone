@@ -18,7 +18,8 @@ from aiohttp import WSMsgType, web
 
 WEB_DIR = pathlib.Path(__file__).resolve().parent
 INDEX_HTML = WEB_DIR / "index.html"
-MOTOR27_HTML = WEB_DIR / "motor27.html"
+MOTOR27_HTML = WEB_DIR / "motors.html"
+MOTORS_HTML = WEB_DIR / "motors.html"
 
 
 def clamp(val: int, lo: int, hi: int) -> int:
@@ -76,8 +77,8 @@ async def handle_index(request: web.Request) -> web.Response:
     return web.FileResponse(INDEX_HTML)
 
 
-async def handle_motor27(request: web.Request) -> web.Response:
-    return web.FileResponse(MOTOR27_HTML)
+async def handle_motors(request: web.Request) -> web.Response:
+    return web.FileResponse(MOTORS_HTML)
 
 
 async def handle_ws(request: web.Request) -> web.WebSocketResponse:
@@ -133,7 +134,8 @@ def create_app(drone_ip: str, drone_port: int) -> web.Application:
     app = web.Application()
     app["bridge"] = UdpBridgeState(drone_ip, drone_port)
     app.router.add_get("/", handle_index)
-    app.router.add_get("/motor27", handle_motor27)
+    app.router.add_get("/motors", handle_motors)
+    app.router.add_get("/motor27", handle_motors)
     app.router.add_get("/ws", handle_ws)
     return app
 
@@ -154,7 +156,7 @@ def main() -> None:
 
     print(
         f"Drone Web Controller running at http://{args.http_host}:{args.http_port}\n"
-        f"Motor 27 ON/OFF page at       http://{args.http_host}:{args.http_port}/motor27\n"
+        f"Motors 27-30 ON/OFF page at   http://{args.http_host}:{args.http_port}/motors\n"
         f"Forwarding WebSocket frames -> UDP {args.drone_ip}:{args.drone_port}"
     )
     app = create_app(args.drone_ip, args.drone_port)

@@ -10,7 +10,7 @@
 #include "fpga_protocol.h"
 #include "wifi_udp.h"
 
-static const char *TAG = "motor27_wifi";
+static const char *TAG = "motors_wifi";
 
 #define FPGA_UART            UART_NUM_1
 #define FPGA_TX_PIN          16
@@ -21,12 +21,12 @@ static const char *TAG = "motor27_wifi";
 #define MAX_BENCH_DUTY       409 // 40% of 1023 max 10-bit PWM for bench safety
 
 typedef enum {
-    M28_IDLE = 0,
-    M28_ARMING,
-    M28_RUNNING,
-} m28_state_t;
+    MOTORS_IDLE = 0,
+    MOTORS_ARMING,
+    MOTORS_RUNNING,
+} motors_state_t;
 
-void run_motor27_wifi(void)
+void run_motors_wifi(void)
 {
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -50,7 +50,7 @@ void run_motor27_wifi(void)
 
     ESP_ERROR_CHECK(wifi_udp_start());
 
-    ESP_LOGI(TAG, "Motor 27 (M1 / FPGA pin 27) Wi-Fi ON/OFF bench mode ready.");
+    ESP_LOGI(TAG, "Motors Wi-Fi ON/OFF bench mode ready (FPGA pins 27, 28, 29, 30).");
     ESP_LOGI(TAG, "Connect to SoftAP '%s' (pass '%s') -> UDP 192.168.4.1:%d",
              DRONE_AP_SSID, DRONE_AP_PASS, DRONE_UDP_PORT);
 
@@ -58,7 +58,7 @@ void run_motor27_wifi(void)
     fpga_telemetry_t telemetry = {0};
     int64_t last_rx = 0;
     int64_t arm_deadline = 0;
-    m28_state_t state = M28_IDLE;
+    motors_state_t state = MOTORS_IDLE;
     uint32_t ticks = 0;
 
     TickType_t next_wake = xTaskGetTickCount();
@@ -83,56 +83,66 @@ void run_motor27_wifi(void)
 
         flight_setpoint_t sp;
         wifi_udp_get_setpoint(&sp);
-        const bool want_on = sp.rx_packets > 0 && !sp.failsafe && sp.armed && sp.throttle > 0;
+
+        // sp.roll carries the 4-bit motor mask: bit0=27(M1), bit1=28(M2), bit2=29(M3), bit3=30(M4)
+        const uint8_t mask = (sp.roll > 0 && sp.roll <= 15) ? (uint8_t)sp.roll : 0;
+        const bool want_on = sp.rx_packets > 0 && !sp.failsafe && sp.armed &&
+                             sp.throttle > 0 && mask != 0;
 
         if (!healthy || !want_on) {
-            if (state != M28_IDLE) {
-                ESP_LOGI(TAG, "Motor 27 OFF (healthy=%d want_on=%d)", healthy, want_on);
+            if (state != MOTORS_IDLE) {
+                ESP_LOGI(TAG, "All motors OFF (healthy=%d want_on=%d)", healthy, want_on);
             }
-            state = M28_IDLE;
+            state = MOTORS_IDLE;
         } else {
-            if (state == M28_IDLE) {
+            if (state == MOTORS_IDLE) {
                 if (arm_state == STATUS_ARMED) {
-                    state = M28_RUNNING;
+                    state = MOTORS_RUNNING;
                 } else if (arm_state == STATUS_DISARMED) {
-                    state = M28_ARMING;
+                    state = MOTORS_ARMING;
                     arm_deadline = now + ARM_TIMEOUT_US;
-                    ESP_LOGI(TAG, "Requesting FPGA arm for Motor 27...");
+                    ESP_LOGI(TAG, "Requesting FPGA arm (mask=0x%X)...", mask);
                 }
-            } else if (state == M28_ARMING) {
+            } else if (state == MOTORS_ARMING) {
                 if (arm_state == STATUS_ARMED) {
-                    state = M28_RUNNING;
-                    ESP_LOGI(TAG, "FPGA armed -> Motor 27 ON");
+                    state = MOTORS_RUNNING;
+                    ESP_LOGI(TAG, "FPGA armed -> Motors ON (mask=0x%X)", mask);
                 } else if (now >= arm_deadline) {
                     ESP_LOGW(TAG, "FPGA arm timeout");
-                    state = M28_IDLE;
+                    state = MOTORS_IDLE;
                 }
-            } else if (state == M28_RUNNING) {
+            } else if (state == MOTORS_RUNNING) {
                 if (arm_state != STATUS_ARMED) {
-                    ESP_LOGW(TAG, "FPGA left armed state -> Motor 27 OFF");
-                    state = M28_IDLE;
+                    ESP_LOGW(TAG, "FPGA left armed state -> All motors OFF");
+                    state = MOTORS_IDLE;
                 }
             }
         }
 
         uint16_t duty[4] = {0, 0, 0, 0};
-        if (state == M28_RUNNING) {
+        if (state == MOTORS_RUNNING) {
             uint16_t d = sp.throttle;
             if (d > MAX_BENCH_DUTY) {
                 d = MAX_BENCH_DUTY;
             }
-            duty[0] = d; // M1 = FPGA pin 27 only
+            for (unsigned i = 0; i < 4; ++i) {
+                if (mask & (1U << i)) {
+                    duty[i] = d;
+                }
+            }
         }
 
         uint8_t cmd[COMMAND_SIZE];
-        fpga_make_command(cmd, (state != M28_IDLE) ? COMMAND_ARM : 0, duty);
+        fpga_make_command(cmd, (state != MOTORS_IDLE) ? COMMAND_ARM : 0, duty);
         if (uart_write_bytes(FPGA_UART, cmd, sizeof(cmd)) != sizeof(cmd)) {
-            state = M28_IDLE;
+            state = MOTORS_IDLE;
         }
 
         if ((++ticks % 50) == 0) {
-            ESP_LOGI(TAG, "state=%d want_on=%d M27_duty=%u pkts=%lu fpga=0x%02X healthy=%d",
-                     (int)state, want_on, (unsigned)duty[0],
+            ESP_LOGI(TAG, "state=%d mask=0x%X M=%u,%u,%u,%u pkts=%lu fpga=0x%02X healthy=%d",
+                     (int)state, mask,
+                     (unsigned)duty[0], (unsigned)duty[1],
+                     (unsigned)duty[2], (unsigned)duty[3],
                      (unsigned long)sp.rx_packets, (unsigned)telemetry.status, healthy);
         }
 

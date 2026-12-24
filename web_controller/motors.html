@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Motor 27 (M1) Wi-Fi ON/OFF</title>
+  <title>Motors 27–30 Wi-Fi ON/OFF</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -28,7 +28,7 @@
     }
     .card {
       width: 100%;
-      max-width: 420px;
+      max-width: 480px;
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 18px;
@@ -51,19 +51,55 @@
     }
     .ok { color: var(--green); }
     .bad { color: var(--red); }
-    .toggle-btn {
-      padding: 22px;
-      border: none;
+    .motor-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .motor-btn {
+      padding: 18px 12px;
+      border: 2px solid var(--border);
       border-radius: 14px;
-      font-size: 1.15rem;
+      background: #0f172a;
+      color: var(--text);
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    .motor-btn span {
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    .motor-btn.on {
+      background: var(--red);
+      border-color: #fca5a5;
+    }
+    .motor-btn.on span { color: #fee2e2; }
+    .motor-btn:active { transform: scale(0.98); }
+
+    .bulk-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .bulk-btn {
+      padding: 14px;
+      border: none;
+      border-radius: 12px;
+      font-size: 0.95rem;
       font-weight: 700;
       cursor: pointer;
       color: #fff;
-      background: var(--green);
-      transition: transform 0.08s ease, background 0.15s ease;
     }
-    .toggle-btn.on { background: var(--red); }
-    .toggle-btn:active { transform: scale(0.98); }
+    .bulk-on { background: var(--green); }
+    .bulk-off { background: var(--red); }
+
     .slider-box {
       display: flex;
       flex-direction: column;
@@ -76,15 +112,25 @@
 </head>
 <body>
   <div class="card">
-    <h1>Motor 27 (M1) Wi-Fi Switch</h1>
-    <div class="sub">Controls only FPGA pin 27 (M1). All other motors stay at 0.</div>
+    <h1>Motors 27–30 Wi-Fi Switch</h1>
+    <div class="sub">Toggle any combination of FPGA pins 27, 28, 29, 30 individually or all at once.</div>
 
     <div class="status">
       <span id="wsState" class="bad">WS: Disconnected</span>
       <span id="txCount">TX: 0 pkts</span>
     </div>
 
-    <button id="motorBtn" class="toggle-btn">TURN MOTOR 27 ON</button>
+    <div class="motor-grid">
+      <button class="motor-btn" data-bit="1">Pin 27 (M1)<span>OFF</span></button>
+      <button class="motor-btn" data-bit="2">Pin 28 (M2)<span>OFF</span></button>
+      <button class="motor-btn" data-bit="4">Pin 29 (M3)<span>OFF</span></button>
+      <button class="motor-btn" data-bit="8">Pin 30 (M4)<span>OFF</span></button>
+    </div>
+
+    <div class="bulk-row">
+      <button id="allOnBtn" class="bulk-btn bulk-on">ALL MOTORS ON</button>
+      <button id="allOffBtn" class="bulk-btn bulk-off">ALL MOTORS OFF</button>
+    </div>
 
     <div class="slider-box">
       <label for="dutySlider">Duty: <strong id="dutyVal">150</strong> / 409 (<span id="dutyPct">15%</span>)</label>
@@ -92,31 +138,53 @@
     </div>
 
     <div class="hint">
-      Press <code>Space</code> at any time to turn the motor <strong>OFF</strong> immediately.
+      Press <code>Space</code> at any time to turn <strong>ALL</strong> motors <strong>OFF</strong> immediately.
     </div>
   </div>
 
   <script>
-    let motorOn = false;
+    let motorMask = 0; // bit0=27(M1), bit1=28(M2), bit2=29(M3), bit3=30(M4)
     let duty = 150;
     let ws = null;
 
     const el = {
       wsState: document.getElementById("wsState"),
       txCount: document.getElementById("txCount"),
-      motorBtn: document.getElementById("motorBtn"),
       dutySlider: document.getElementById("dutySlider"),
       dutyVal: document.getElementById("dutyVal"),
       dutyPct: document.getElementById("dutyPct"),
+      allOnBtn: document.getElementById("allOnBtn"),
+      allOffBtn: document.getElementById("allOffBtn"),
+      motorBtns: Array.from(document.querySelectorAll(".motor-btn")),
     };
 
-    function setMotor(on) {
-      motorOn = Boolean(on);
-      el.motorBtn.textContent = motorOn ? "TURN MOTOR 27 OFF (RUNNING)" : "TURN MOTOR 27 ON";
-      el.motorBtn.classList.toggle("on", motorOn);
+    function renderMotors() {
+      for (const btn of el.motorBtns) {
+        const bit = Number(btn.dataset.bit);
+        const isOn = (motorMask & bit) !== 0;
+        btn.classList.toggle("on", isOn);
+        btn.querySelector("span").textContent = isOn ? "ON (RUNNING)" : "OFF";
+      }
     }
 
-    el.motorBtn.addEventListener("click", () => setMotor(!motorOn));
+    for (const btn of el.motorBtns) {
+      btn.addEventListener("click", () => {
+        const bit = Number(btn.dataset.bit);
+        motorMask ^= bit;
+        renderMotors();
+      });
+    }
+
+    el.allOnBtn.addEventListener("click", () => {
+      motorMask = 0x0f;
+      renderMotors();
+    });
+
+    el.allOffBtn.addEventListener("click", () => {
+      motorMask = 0;
+      renderMotors();
+    });
+
     el.dutySlider.addEventListener("input", () => {
       duty = Number(el.dutySlider.value);
       el.dutyVal.textContent = duty;
@@ -126,7 +194,8 @@
     window.addEventListener("keydown", (e) => {
       if (e.code === "Space") {
         e.preventDefault();
-        setMotor(false);
+        motorMask = 0;
+        renderMotors();
       }
     });
 
@@ -140,7 +209,8 @@
       ws.onclose = () => {
         el.wsState.textContent = "WS: Reconnecting...";
         el.wsState.className = "bad";
-        setMotor(false);
+        motorMask = 0;
+        renderMotors();
         setTimeout(connect, 1000);
       };
       ws.onmessage = (ev) => {
@@ -154,12 +224,13 @@
     connect();
     setInterval(() => {
       if (ws && ws.readyState === WebSocket.OPEN) {
+        const anyOn = motorMask !== 0;
         ws.send(JSON.stringify({
-          t: motorOn ? duty : 0,
-          r: 0,
+          t: anyOn ? duty : 0,
+          r: motorMask,
           p: 0,
           y: 0,
-          a: motorOn,
+          a: anyOn,
         }));
       }
     }, 40);
