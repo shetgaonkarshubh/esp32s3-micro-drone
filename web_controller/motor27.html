@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Motor 27 (M1) Wi-Fi ON/OFF</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    h1 { margin: 0; font-size: 1.25rem; }
+    .sub { color: var(--muted); font-size: 0.88rem; margin-top: -10px; }
+    .status {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      color: var(--muted);
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .ok { color: var(--green); }
+    .bad { color: var(--red); }
+    .toggle-btn {
+      padding: 22px;
+      border: none;
+      border-radius: 14px;
+      font-size: 1.15rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #fff;
+      background: var(--green);
+      transition: transform 0.08s ease, background 0.15s ease;
+    }
+    .toggle-btn.on { background: var(--red); }
+    .toggle-btn:active { transform: scale(0.98); }
+    .slider-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 0.9rem;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .hint { font-size: 0.8rem; color: var(--muted); line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Motor 27 (M1) Wi-Fi Switch</h1>
+    <div class="sub">Controls only FPGA pin 27 (M1). All other motors stay at 0.</div>
+
+    <div class="status">
+      <span id="wsState" class="bad">WS: Disconnected</span>
+      <span id="txCount">TX: 0 pkts</span>
+    </div>
+
+    <button id="motorBtn" class="toggle-btn">TURN MOTOR 27 ON</button>
+
+    <div class="slider-box">
+      <label for="dutySlider">Duty: <strong id="dutyVal">150</strong> / 409 (<span id="dutyPct">15%</span>)</label>
+      <input id="dutySlider" type="range" min="50" max="409" value="150" />
+    </div>
+
+    <div class="hint">
+      Press <code>Space</code> at any time to turn the motor <strong>OFF</strong> immediately.
+    </div>
+  </div>
+
+  <script>
+    let motorOn = false;
+    let duty = 150;
+    let ws = null;
+
+    const el = {
+      wsState: document.getElementById("wsState"),
+      txCount: document.getElementById("txCount"),
+      motorBtn: document.getElementById("motorBtn"),
+      dutySlider: document.getElementById("dutySlider"),
+      dutyVal: document.getElementById("dutyVal"),
+      dutyPct: document.getElementById("dutyPct"),
+    };
+
+    function setMotor(on) {
+      motorOn = Boolean(on);
+      el.motorBtn.textContent = motorOn ? "TURN MOTOR 27 OFF (RUNNING)" : "TURN MOTOR 27 ON";
+      el.motorBtn.classList.toggle("on", motorOn);
+    }
+
+    el.motorBtn.addEventListener("click", () => setMotor(!motorOn));
+    el.dutySlider.addEventListener("input", () => {
+      duty = Number(el.dutySlider.value);
+      el.dutyVal.textContent = duty;
+      el.dutyPct.textContent = `${Math.round((duty / 1023) * 100)}%`;
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space") {
+        e.preventDefault();
+        setMotor(false);
+      }
+    });
+
+    function connect() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws`);
+      ws.onopen = () => {
+        el.wsState.textContent = "WS: Connected";
+        el.wsState.className = "ok";
+      };
+      ws.onclose = () => {
+        el.wsState.textContent = "WS: Reconnecting...";
+        el.wsState.className = "bad";
+        setMotor(false);
+        setTimeout(connect, 1000);
+      };
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "hello" || msg.type === "stats") {
+          el.txCount.textContent = `TX: ${msg.tx_packets} pkts`;
+        }
+      };
+    }
+
+    connect();
+    setInterval(() => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          t: motorOn ? duty : 0,
+          r: 0,
+          p: 0,
+          y: 0,
+          a: motorOn,
+        }));
+      }
+    }, 40);
+  </script>
+</body>
+</html>
