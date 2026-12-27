@@ -18,7 +18,7 @@
 #define ARM_TIMEOUT_US 300000
 #define TELEMETRY_TIMEOUT_US 100000
 
-typedef enum { IDLE, ARMING, PULSE1, PULSE2, PULSE3 } test_state_t;
+typedef enum { IDLE, ARMING, PULSE1, PULSE2, PULSE3, PULSE4 } test_state_t;
 
 void run_motor1(void)
 {
@@ -45,7 +45,7 @@ void run_motor1(void)
     char line[32];
     unsigned used = 0;
     printf("Motor 1 bench test: idle, all duties zero.\n");
-    printf("MOTOR1 triggers %u/1023 for 2s each on M1 (27), M2 (28), M3 (29); STOP disarms.\n", (unsigned)TEST_DUTY);
+    printf("MOTOR1 triggers %u/1023 for 2s each on M1 (27), M2 (28), M3 (29), M4 (30); STOP disarms.\n", (unsigned)TEST_DUTY);
     TickType_t next = xTaskGetTickCount();
     for (;;) {
         uint8_t buffer[64];
@@ -100,6 +100,10 @@ void run_motor1(void)
                 state=PULSE3;
                 deadline=now+PULSE_US;
                 printf("Motor 2 done; Motor 3 pulse begins.\n");
+            } else if (state==PULSE3) {
+                state=PULSE4;
+                deadline=now+PULSE_US;
+                printf("Motor 3 done; Motor 4 pulse begins.\n");
             } else {
                 printf("Test stopped, all motor duties zero.\n");
                 state=IDLE;
@@ -110,17 +114,23 @@ void run_motor1(void)
             deadline=now+PULSE_US;
             printf("FPGA acknowledged arm; Motor 1 pulse begins.\n");
         }
-        if ((state==PULSE1 || state==PULSE2 || state==PULSE3) && arm_state!=STATUS_ARMED) state=IDLE;
+        if ((state==PULSE1 || state==PULSE2 || state==PULSE3 || state==PULSE4) && arm_state!=STATUS_ARMED) state=IDLE;
         uint16_t duty[4]={0,0,0,0};
         if (state==PULSE1) duty[0]=TEST_DUTY;
         if (state==PULSE2) duty[1]=TEST_DUTY;
         if (state==PULSE3) duty[2]=TEST_DUTY;
+        if (state==PULSE4) duty[3]=TEST_DUTY;
+        uint8_t flags = (state != IDLE) ? COMMAND_ARM : 0;
+        if (state == IDLE && last_rx && (now - last_rx) <= TELEMETRY_TIMEOUT_US &&
+            arm_state == STATUS_FAILSAFE_STATE && !(telemetry.status & STATUS_KILL)) {
+            flags = COMMAND_CLEAR_FAULT;
+        }
         uint8_t cmd[COMMAND_SIZE];
-        fpga_make_command(cmd,state!=IDLE?COMMAND_ARM:0,duty);
+        fpga_make_command(cmd, flags, duty);
         if (uart_write_bytes(FPGA_UART,cmd,sizeof(cmd))!=sizeof(cmd)) state=IDLE;
         if (now-last_log>=1000000) {
-            printf("FPGA=%02X telemetry=%d CRC=%u M1=%u M2=%u M3=%u state=%d\n",
-                   telemetry.status,healthy,parser.crc_errors,duty[0],duty[1],duty[2],state);
+            printf("FPGA=%02X telemetry=%d CRC=%u M1=%u M2=%u M3=%u M4=%u state=%d\n",
+                   telemetry.status,healthy,parser.crc_errors,duty[0],duty[1],duty[2],duty[3],state);
             last_log=now;
         }
         vTaskDelayUntil(&next,pdMS_TO_TICKS(20));

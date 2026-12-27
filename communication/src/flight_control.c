@@ -149,12 +149,12 @@ float flight_mix_motors(float throttle, float roll, float pitch, float yaw,
         return 0.0f;
     }
     throttle = clampf(throttle, 0.0f, MAX_DUTY);
-    // X configuration viewed from above: FL and RR CW, FR and RL CCW.
+    // X configuration viewed from above: FL and RR CCW (ACW), FR and RL CW.
     // Positive roll lifts the left side; positive pitch lifts the rear;
-    // clockwise propellers provide positive (CCW) body yaw torque.
+    // clockwise propellers (FR, RL) provide positive (CCW) body yaw torque.
     const float correction[4] = {
-        roll - pitch + yaw, -roll - pitch - yaw,
-        -roll + pitch + yaw, roll + pitch - yaw
+        roll - pitch - yaw, -roll - pitch + yaw,
+        -roll + pitch - yaw, roll + pitch + yaw
     };
     float scale = 1.0f;
     for (unsigned i = 0; i < 4; ++i) {

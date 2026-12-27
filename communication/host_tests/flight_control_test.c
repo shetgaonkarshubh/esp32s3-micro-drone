@@ -56,7 +56,7 @@ static void test_mixer(void)
     flight_mix_motors(500, 0, 100, 0, motor);
     assert(motor[0] == 400 && motor[1] == 400 && motor[2] == 600 && motor[3] == 600);
     flight_mix_motors(500, 0, 0, 100, motor);
-    assert(motor[0] == 600 && motor[1] == 400 && motor[2] == 600 && motor[3] == 400);
+    assert(motor[0] == 400 && motor[1] == 600 && motor[2] == 400 && motor[3] == 600);
 
     assert(flight_mix_motors(990, 200, -100, 50, motor) < 1.0f);
     unsigned sum = 0;

@@ -1,5 +1,9 @@
 #include <stdio.h>
 #include <string.h>
+#ifdef DIRECT_ESP32_PWM
+#include "driver/ledc.h"
+#include "driver/usb_serial_jtag.h"
+#endif
 #include "driver/uart.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
@@ -36,6 +40,72 @@ static void flight_timer_cb(void *arg)
     }
 }
 
+#ifdef DIRECT_ESP32_PWM
+#define MOTOR_PWM_FREQ_HZ 25000
+static const int s_motor_pins[4] = {4, 5, 6, 7}; // M1=FL, M2=FR, M3=RR, M4=RL
+static volatile int64_t s_direct_test_until_us = 0;
+static volatile uint32_t s_direct_test_duty = 0;
+static volatile int s_direct_test_ch = -1; // -1 = all, -2 = seq, 0..3 = single
+
+static void motor_pwm_init(void)
+{
+    const ledc_timer_config_t timer_cfg = {
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .duty_resolution = LEDC_TIMER_10_BIT,
+        .timer_num = LEDC_TIMER_0,
+        .freq_hz = MOTOR_PWM_FREQ_HZ,
+        .clk_cfg = LEDC_AUTO_CLK,
+    };
+    ESP_ERROR_CHECK(ledc_timer_config(&timer_cfg));
+    for (int ch = 0; ch < 4; ++ch) {
+        const ledc_channel_config_t ch_cfg = {
+            .gpio_num = s_motor_pins[ch],
+            .speed_mode = LEDC_LOW_SPEED_MODE,
+            .channel = (ledc_channel_t)ch,
+            .intr_type = LEDC_INTR_DISABLE,
+            .timer_sel = LEDC_TIMER_0,
+            .duty = 0,
+            .hpoint = 0,
+        };
+        ESP_ERROR_CHECK(ledc_channel_config(&ch_cfg));
+    }
+}
+
+static void motor_pwm_write(const flight_control_output_t *output)
+{
+    const bool armed = (output->flags & COMMAND_ARM) != 0;
+    for (int ch = 0; ch < 4; ++ch) {
+        uint32_t duty = armed ? output->motor[ch] : 0;
+        if (duty > 1023) {
+            duty = 1023;
+        }
+        ledc_set_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)ch, duty);
+        ledc_update_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)ch);
+    }
+}
+
+static void motor_pwm_all_duty(uint32_t duty)
+{
+    if (duty > 1023) {
+        duty = 1023;
+    }
+    for (int ch = 0; ch < 4; ++ch) {
+        ledc_set_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)ch, duty);
+        ledc_update_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)ch);
+    }
+}
+
+static void motor_pwm_single_duty(int active_ch, uint32_t duty)
+{
+    if (duty > 1023) {
+        duty = 1023;
+    }
+    for (int ch = 0; ch < 4; ++ch) {
+        ledc_set_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)ch, ch == active_ch ? duty : 0);
+        ledc_update_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)ch);
+    }
+}
+#else
 static void fpga_uart_init(void)
 {
     const uart_config_t config = {
@@ -86,17 +156,24 @@ static void fpga_read_telemetry(fpga_parser_t *parser,
         }
     }
 }
+#endif
 
 static void flight_control_task(void *arg)
 {
     (void)arg;
+#ifdef DIRECT_ESP32_PWM
+    ESP_LOGI(TAG, "Flight control on Core %d at %d Hz; direct LEDC PWM GPIO 4,5,6,7",
+             xPortGetCoreID(), FLIGHT_LOOP_HZ);
+    bool direct_armed = false;
+#else
     ESP_LOGI(TAG, "Flight control on Core %d at %d Hz; UART1 GPIO16/18",
              xPortGetCoreID(), FLIGHT_LOOP_HZ);
-    flight_controller_t controller;
-    flight_controller_init(&controller);
     fpga_parser_t parser = {0};
     fpga_telemetry_t telemetry = {0};
     int64_t last_telemetry_us = 0;
+#endif
+    flight_controller_t controller;
+    flight_controller_init(&controller);
     int64_t previous_sample_us = esp_timer_get_time();
     uint32_t ticks = 0;
 
@@ -106,7 +183,9 @@ static void flight_control_task(void *arg)
         wifi_udp_get_setpoint(&sp);
         mpu6050_data_t sample = {0};
         const bool imu_ok = s_imu_ready && mpu6050_read(&s_imu, &sample) == ESP_OK;
+#ifndef DIRECT_ESP32_PWM
         fpga_read_telemetry(&parser, &telemetry, &last_telemetry_us);
+#endif
         const int64_t now = esp_timer_get_time();
         const float dt = (float)(now - previous_sample_us) * 1e-6f;
         previous_sample_us = now;
@@ -123,19 +202,79 @@ static void flight_control_task(void *arg)
             .roll = sp.roll,
             .pitch = sp.pitch,
             .yaw = sp.yaw,
+#ifdef DIRECT_ESP32_PWM
+            .telemetry_fresh = true,
+            .fpga_status = direct_armed ? STATUS_ARMED : STATUS_DISARMED,
+#else
             .telemetry_fresh = last_telemetry_us != 0 &&
                                now - last_telemetry_us <= FPGA_TELEMETRY_TIMEOUT_US,
             .fpga_status = telemetry.status,
+#endif
         };
 
         flight_control_output_t output;
         flight_controller_step(&controller, &input, &output);
+#ifdef DIRECT_ESP32_PWM
+        static bool was_testing = false;
+        static int last_seq_ch = -1;
+        if (s_direct_test_until_us != 0 && now < s_direct_test_until_us) {
+            direct_armed = false;
+            flight_controller_disarm(&controller);
+            if (s_direct_test_ch == -2) {
+                int64_t elapsed = 8000000LL - (s_direct_test_until_us - now);
+                int ch = (int)(elapsed / 2000000LL);
+                if (ch < 0) ch = 0;
+                if (ch > 3) ch = 3;
+                if (!was_testing || ch != last_seq_ch) {
+                    was_testing = true;
+                    last_seq_ch = ch;
+                    motor_pwm_single_duty(ch, s_direct_test_duty);
+                    ESP_LOGI(TAG, "SEQ20: M%d (GPIO%d) at %lu/1023",
+                             ch + 1, s_motor_pins[ch], (unsigned long)s_direct_test_duty);
+                }
+            } else if (!was_testing) {
+                was_testing = true;
+                if (s_direct_test_ch >= 0 && s_direct_test_ch < 4) {
+                    motor_pwm_single_duty(s_direct_test_ch, s_direct_test_duty);
+                    ESP_LOGI(TAG, "Single test: M%d (GPIO%d) at %lu/1023",
+                             s_direct_test_ch + 1, s_motor_pins[s_direct_test_ch],
+                             (unsigned long)s_direct_test_duty);
+                } else {
+                    motor_pwm_all_duty(s_direct_test_duty);
+                    ESP_LOGI(TAG, "LEDC duty active: %lu,%lu,%lu,%lu",
+                             (unsigned long)ledc_get_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0),
+                             (unsigned long)ledc_get_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1),
+                             (unsigned long)ledc_get_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_2),
+                             (unsigned long)ledc_get_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_3));
+                }
+            }
+            continue;
+        }
+        if (was_testing) {
+            was_testing = false;
+            last_seq_ch = -1;
+            s_direct_test_ch = -1;
+            motor_pwm_all_duty(0);
+            ESP_LOGI(TAG, "Motor test complete: all motors zero");
+        }
+        s_direct_test_until_us = 0;
+        direct_armed = (output.flags & COMMAND_ARM) != 0;
+        motor_pwm_write(&output);
+#else
         if (!fpga_send(&output)) {
             // Do not retry a potentially stale armed command; the next iteration
             // sends disarmed zero duties and the FPGA watchdog remains independent.
             flight_controller_disarm(&controller);
         }
+#endif
         if ((++ticks % FLIGHT_LOOP_HZ) == 0) {
+#ifdef DIRECT_ESP32_PWM
+            ESP_LOGI(TAG, "IMU=%d pilot=%d state=%d roll=%.1f pitch=%.1f M=%u,%u,%u,%u",
+                     input.imu_ok, input.pilot_link_ok, (int)controller.arm_state,
+                     controller.roll_deg, controller.pitch_deg,
+                     (unsigned)output.motor[0], (unsigned)output.motor[1],
+                     (unsigned)output.motor[2], (unsigned)output.motor[3]);
+#else
             ESP_LOGI(TAG, "IMU=%d pilot=%d telemetry=%d state=%d roll=%.1f pitch=%.1f "
                      "M=%u,%u,%u,%u FPGA=0x%02X CRC=%u",
                      input.imu_ok, input.pilot_link_ok, input.telemetry_fresh,
@@ -143,6 +282,7 @@ static void flight_control_task(void *arg)
                      (unsigned)output.motor[0], (unsigned)output.motor[1],
                      (unsigned)output.motor[2], (unsigned)output.motor[3],
                      (unsigned)telemetry.status, parser.crc_errors);
+#endif
         }
     }
 }
@@ -171,6 +311,32 @@ static void handle_cli_line(const char *line) {
         wifi_udp_print_status();
     } else if (strcasecmp(line, "SCAN") == 0) {
         wifi_udp_scan_networks();
+#ifdef DIRECT_ESP32_PWM
+    } else if (strcasecmp(line, "TEST20") == 0) {
+        s_direct_test_ch = -1;
+        s_direct_test_duty = 205;
+        s_direct_test_until_us = esp_timer_get_time() + 2000000LL;
+        printf("TEST20: all 4 motors at 20%% (205/1023) for 2s\n");
+    } else if (strcasecmp(line, "SEQ20") == 0) {
+        s_direct_test_ch = -2;
+        s_direct_test_duty = 205;
+        s_direct_test_until_us = esp_timer_get_time() + 8000000LL;
+        printf("SEQ20: M1..M4 (GPIO4,5,6,7) one by one, 2s each at 20%%\n");
+    } else if (strcasecmp(line, "M3FULL") == 0) {
+        s_direct_test_ch = 2;
+        s_direct_test_duty = 1023;
+        s_direct_test_until_us = esp_timer_get_time() + 2000000LL;
+        printf("M3FULL: M3 (GPIO6) at 100%% (1023/1023) for 2s\n");
+    } else if (strcasecmp(line, "TEST100") == 0) {
+        s_direct_test_ch = -1;
+        s_direct_test_duty = 1023;
+        s_direct_test_until_us = esp_timer_get_time() + 5000000LL;
+        printf("TEST100: all 4 motors at 100%% (1023/1023) for 5s\n");
+    } else if (strcasecmp(line, "STOP") == 0) {
+        s_direct_test_until_us = 0;
+        motor_pwm_all_duty(0);
+        printf("STOP: all motors zero\n");
+#endif
     } else if (strcasecmp(line, "HELP") == 0) {
         printf("Commands: PING | INFO | STATUS | SCAN | HELP\n");
         printf("UDP Control (port %d): send ASCII \"T,R,P,Y,A\" (e.g. \"200,0,0,0,1\")\n",
@@ -195,6 +361,13 @@ static void serial_cli_task(void *arg) {
     };
     uart_driver_install(UART_NUM_0, 1024, 0, 0, NULL, 0);
     uart_param_config(UART_NUM_0, &uart_cfg);
+#ifdef DIRECT_ESP32_PWM
+    usb_serial_jtag_driver_config_t usb_cfg = {
+        .rx_buffer_size = 1024,
+        .tx_buffer_size = 1024,
+    };
+    usb_serial_jtag_driver_install(&usb_cfg);
+#endif
 
     print_board_info();
 
@@ -203,7 +376,12 @@ static void serial_cli_task(void *arg) {
     uint8_t ch = 0;
 
     while (1) {
-        int n = uart_read_bytes(UART_NUM_0, &ch, 1, pdMS_TO_TICKS(50));
+        int n = uart_read_bytes(UART_NUM_0, &ch, 1, pdMS_TO_TICKS(10));
+#ifdef DIRECT_ESP32_PWM
+        if (n <= 0) {
+            n = usb_serial_jtag_read_bytes(&ch, 1, pdMS_TO_TICKS(10));
+        }
+#endif
         if (n <= 0) continue;
 
         if (ch == '\r') continue;
@@ -229,9 +407,13 @@ void app_main(void) {
 
     // Core 0: Wi-Fi SoftAP + UDP port 4210 + Serial CLI
     ESP_ERROR_CHECK(wifi_udp_start());
+#ifdef DIRECT_ESP32_PWM
+    motor_pwm_init();
+#else
     fpga_uart_init();
     const flight_control_output_t disarmed = {0};
     (void)fpga_send(&disarmed);
+#endif
     esp_err_t imu_result = mpu6050_init(&s_imu, FLIGHT_LOOP_HZ, IMU_LPF_CUTOFF_HZ);
     if (imu_result == ESP_OK) {
         imu_result = mpu6050_calibrate_gyro(&s_imu, 500, 2);

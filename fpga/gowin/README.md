@@ -19,10 +19,10 @@ The numbers are **FPGA package pin numbers**, as printed in the Sipeed pin map. 
 | btn_kill_n | 3 | LVCMOS18 | S1, active-low kill |
 | esp_uart_rx | 25 (IOB8A) | LVCMOS33 | ESP32 TX |
 | esp_uart_tx | 26 (IOB8B) | LVCMOS33 | ESP32 RX |
-| motor_pwm[0] | 27 (IOB11A) | LVCMOS33 | M1 driver logic input |
-| motor_pwm[1] | 28 (IOB11B) | LVCMOS33 | M2 driver logic input |
-| motor_pwm[2] | 29 (IOB13A) | LVCMOS33 | M3 driver logic input |
-| motor_pwm[3] | 30 (IOB13B) | LVCMOS33 | M4 driver logic input |
+| motor_pwm[0] | 28 (IOB11B) | LVCMOS33 | M1 (FL) driver logic input |
+| motor_pwm[1] | 27 (IOB11A) | LVCMOS33 | M2 (FR) driver logic input |
+| motor_pwm[2] | 30 (IOB13B) | LVCMOS33 | M3 (RR) driver logic input |
+| motor_pwm[3] | 29 (IOB13A) | LVCMOS33 | M4 (RL) driver logic input |
 | leds_n[0] | 10 | LVCMOS18 | Armed |
 | leds_n[1] | 11 | LVCMOS18 | Failsafe active |
 | leds_n[2] | 13 | LVCMOS18 | Watchdog timeout |

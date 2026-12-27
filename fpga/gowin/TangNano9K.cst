@@ -17,14 +17,14 @@ IO_PORT "esp_uart_rx" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 IO_LOC "esp_uart_tx" 26;
 IO_PORT "esp_uart_tx" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=4;
 
-// Four motor-driver logic outputs (active high)
-IO_LOC "motor_pwm[0]" 27;
+// Four motor-driver logic outputs (active high): M1=FL, M2=FR, M3=RR, M4=RL
+IO_LOC "motor_pwm[0]" 28;
 IO_PORT "motor_pwm[0]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN DRIVE=4;
-IO_LOC "motor_pwm[1]" 28;
+IO_LOC "motor_pwm[1]" 27;
 IO_PORT "motor_pwm[1]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN DRIVE=4;
-IO_LOC "motor_pwm[2]" 29;
+IO_LOC "motor_pwm[2]" 30;
 IO_PORT "motor_pwm[2]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN DRIVE=4;
-IO_LOC "motor_pwm[3]" 30;
+IO_LOC "motor_pwm[3]" 29;
 IO_PORT "motor_pwm[3]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN DRIVE=4;
 
 // Six active-low onboard indicator LEDs (1.8 V bank)

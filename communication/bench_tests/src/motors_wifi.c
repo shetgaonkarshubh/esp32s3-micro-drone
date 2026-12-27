@@ -132,8 +132,13 @@ void run_motors_wifi(void)
             }
         }
 
+        uint8_t flags = (state != MOTORS_IDLE) ? COMMAND_ARM : 0;
+        if (state == MOTORS_IDLE && last_rx != 0 && (now - last_rx) <= TELEMETRY_TIMEOUT_US &&
+            arm_state == STATUS_FAILSAFE_STATE && !(telemetry.status & STATUS_KILL)) {
+            flags = COMMAND_CLEAR_FAULT;
+        }
         uint8_t cmd[COMMAND_SIZE];
-        fpga_make_command(cmd, (state != MOTORS_IDLE) ? COMMAND_ARM : 0, duty);
+        fpga_make_command(cmd, flags, duty);
         if (uart_write_bytes(FPGA_UART, cmd, sizeof(cmd)) != sizeof(cmd)) {
             state = MOTORS_IDLE;
         }

@@ -32,15 +32,15 @@ def main():
         end = time.monotonic() + 8
         while time.monotonic() < end:
             line = read_line(port)
-            if re.fullmatch(r"FPGA=01 telemetry=1 CRC=0 M1=0 M2=0 M3=0 state=0", line):
+            if re.fullmatch(r"FPGA=01 telemetry=1 CRC=0 M1=0 M2=0 M3=0 M4=0 state=0", line):
                 break
         else:
             raise SystemExit("No healthy disarmed starting status; pulse not sent.")
 
         port.write(b"MOTOR1\n")
         port.flush()
-        end = time.monotonic() + 10
-        armed = saw_m1 = saw_m2 = saw_m3 = stopped = disarmed = False
+        end = time.monotonic() + 12
+        armed = saw_m1 = saw_m2 = saw_m3 = saw_m4 = stopped = disarmed = False
         while time.monotonic() < end:
             line = read_line(port)
             if "FPGA acknowledged arm" in line:
@@ -51,15 +51,17 @@ def main():
                 saw_m2 = True
             if f"M3={args.expected_duty} " in line:
                 saw_m3 = True
+            if f"M4={args.expected_duty} " in line:
+                saw_m4 = True
             if "Test stopped" in line:
                 stopped = True
             if stopped and re.fullmatch(
-                r"FPGA=01 telemetry=1 CRC=0 M1=0 M2=0 M3=0 state=0", line
+                r"FPGA=01 telemetry=1 CRC=0 M1=0 M2=0 M3=0 M4=0 state=0", line
             ):
                 disarmed = True
                 break
-        print(f"RESULT arm_ack={armed} m1_observed={saw_m1} m2_observed={saw_m2} m3_observed={saw_m3} timed_stop={stopped} disarmed={disarmed}")
-        if not (armed and saw_m1 and saw_m2 and saw_m3 and stopped and disarmed):
+        print(f"RESULT arm_ack={armed} m1_observed={saw_m1} m2_observed={saw_m2} m3_observed={saw_m3} m4_observed={saw_m4} timed_stop={stopped} disarmed={disarmed}")
+        if not (armed and saw_m1 and saw_m2 and saw_m3 and saw_m4 and stopped and disarmed):
             raise SystemExit("Pulse did not meet the requested telemetry checks.")
     finally:
         try:
@@ -68,7 +70,7 @@ def main():
             end = time.monotonic() + 2
             while time.monotonic() < end:
                 line = read_line(port)
-                if "M1=0 M2=0 M3=0 state=0" in line:
+                if "M1=0 M2=0 M3=0 M4=0 state=0" in line:
                     print("Final:", line)
                     break
             else:

@@ -28,13 +28,13 @@ Roll and pitch use accelerometer/gyro complementary fusion.
 
 Viewed from above, nose facing forward:
 
-    M1 FL (CW)       M2 FR (CCW)
+    M1 FL (CCW)      M2 FR (CW)
           \          /
            [nose ↑]
           /          \
-    M4 RL (CCW)      M3 RR (CW)
+    M4 RL (CW)       M3 RR (CCW)
 
-The FPGA motor outputs M1/M2/M3/M4 are pins 27/28/29/30 respectively. Match the
+The FPGA motor outputs M1/M2/M3/M4 are pins 28/27/30/29 respectively. Match the
 actual driver wiring and propeller rotation to this ordering. Positive roll
 increases the left motors, positive pitch increases the rear motors, and
 positive yaw increases the CW rotors to generate CCW reaction torque.
