@@ -1,4 +1,6 @@
+#include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #ifdef DIRECT_ESP32_PWM
 #include "driver/ledc.h"
@@ -42,7 +44,7 @@ static void flight_timer_cb(void *arg)
 
 #ifdef DIRECT_ESP32_PWM
 #define MOTOR_PWM_FREQ_HZ 25000
-static const int s_motor_pins[4] = {4, 5, 6, 7}; // M1=FL, M2=FR, M3=RR, M4=RL
+static const int s_motor_pins[4] = {4, 5, 15, 7}; // M1=FL, M2=FR, M3=RR, M4=RL
 static volatile int64_t s_direct_test_until_us = 0;
 static volatile uint32_t s_direct_test_duty = 0;
 static volatile int s_direct_test_ch = -1; // -1 = all, -2 = seq, 0..3 = single
@@ -162,7 +164,7 @@ static void flight_control_task(void *arg)
 {
     (void)arg;
 #ifdef DIRECT_ESP32_PWM
-    ESP_LOGI(TAG, "Flight control on Core %d at %d Hz; direct LEDC PWM GPIO 4,5,6,7",
+    ESP_LOGI(TAG, "Flight control on Core %d at %d Hz; direct LEDC PWM GPIO 4,5,15,7",
              xPortGetCoreID(), FLIGHT_LOOP_HZ);
     bool direct_armed = false;
 #else
@@ -321,12 +323,67 @@ static void handle_cli_line(const char *line) {
         s_direct_test_ch = -2;
         s_direct_test_duty = 205;
         s_direct_test_until_us = esp_timer_get_time() + 8000000LL;
-        printf("SEQ20: M1..M4 (GPIO4,5,6,7) one by one, 2s each at 20%%\n");
-    } else if (strcasecmp(line, "M3FULL") == 0) {
-        s_direct_test_ch = 2;
-        s_direct_test_duty = 1023;
-        s_direct_test_until_us = esp_timer_get_time() + 2000000LL;
-        printf("M3FULL: M3 (GPIO6) at 100%% (1023/1023) for 2s\n");
+        printf("SEQ20: M1..M4 (GPIO4,5,15,7) one by one, 2s each at 20%%\n");
+    } else if ((line[0] == 'M' || line[0] == 'm') && line[1] >= '1' && line[1] <= '4') {
+        int ch = line[1] - '1';
+        const char *rest = line + 2;
+        unsigned int pct = 20;
+        float duration_s = 2.0f;
+        bool valid = true;
+        if (*rest == '\0') {
+            pct = 20;
+        } else if (strcasecmp(rest, "FULL") == 0) {
+            pct = 100;
+        } else if (isspace((unsigned char)*rest)) {
+            while (isspace((unsigned char)*rest)) {
+                rest++;
+            }
+            char *endptr = NULL;
+            long parsed = strtol(rest, &endptr, 10);
+            if (endptr == rest || parsed < 0 || parsed > 100) {
+                valid = false;
+            } else {
+                pct = (unsigned int)parsed;
+                if (*endptr == '%') {
+                    endptr++;
+                }
+                while (isspace((unsigned char)*endptr)) {
+                    endptr++;
+                }
+                if (*endptr != '\0') {
+                    char *sec_end = NULL;
+                    float parsed_s = strtof(endptr, &sec_end);
+                    if (sec_end == endptr || parsed_s <= 0.0f || parsed_s > 30.0f) {
+                        valid = false;
+                    } else {
+                        if (*sec_end == 's' || *sec_end == 'S') {
+                            sec_end++;
+                        }
+                        while (isspace((unsigned char)*sec_end)) {
+                            sec_end++;
+                        }
+                        if (*sec_end != '\0') {
+                            valid = false;
+                        }
+                        duration_s = parsed_s;
+                    }
+                }
+            }
+        } else {
+            valid = false;
+        }
+
+        if (valid) {
+            s_direct_test_ch = ch;
+            s_direct_test_duty = (uint32_t)((pct * 1023U + 50U) / 100U);
+            int64_t duration_us = (int64_t)(duration_s * 1000000.0f + 0.5f);
+            s_direct_test_until_us = esp_timer_get_time() + duration_us;
+            printf("M%d: M%d (GPIO%d) at %u%% (%lu/1023) for %.2gs\n",
+                   ch + 1, ch + 1, s_motor_pins[ch],
+                   pct, (unsigned long)s_direct_test_duty, (double)duration_s);
+        } else {
+            printf("ERR: use M<1-4> [0-100%%] [0.1-30s]\n");
+        }
     } else if (strcasecmp(line, "TEST100") == 0) {
         s_direct_test_ch = -1;
         s_direct_test_duty = 1023;
