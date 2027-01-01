@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "fpga_protocol.h"
+#include "madgwick.h"
 
 typedef enum {
     FLIGHT_WAIT_DISARM,
@@ -23,7 +24,9 @@ typedef struct {
 typedef struct {
     float roll_deg;
     float pitch_deg;
+    float yaw_deg;
     bool attitude_valid;
+    madgwick_t ahrs;
     flight_arm_state_t arm_state;
     float arming_time_s;
     rate_pid_t rate_pid[3];

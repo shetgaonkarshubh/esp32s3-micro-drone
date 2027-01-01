@@ -1,4 +1,5 @@
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,10 +45,15 @@ static void flight_timer_cb(void *arg)
 
 #ifdef DIRECT_ESP32_PWM
 #define MOTOR_PWM_FREQ_HZ 25000
-static const int s_motor_pins[4] = {4, 5, 15, 7}; // M1=FL, M2=FR, M3=RR, M4=RL
+static const int s_motor_pins[4] = {7, 5, 15, 4}; // FL=GPIO7(M4), FR=GPIO5(M2), RR=GPIO15(M3), RL=GPIO4(M1)
 static volatile int64_t s_direct_test_until_us = 0;
 static volatile uint32_t s_direct_test_duty = 0;
 static volatile int s_direct_test_ch = -1; // -1 = all, -2 = seq, 0..3 = single
+static volatile bool s_zero_level_req = false;
+static volatile bool s_pid_override_on = false;
+static volatile uint16_t s_pid_override_thr = 0; // 0..1000
+static float s_roll_trim_deg = 0.0f;
+static float s_pitch_trim_deg = 0.0f;
 
 static void motor_pwm_init(void)
 {
@@ -192,18 +198,38 @@ static void flight_control_task(void *arg)
         const float dt = (float)(now - previous_sample_us) * 1e-6f;
         previous_sample_us = now;
 
+        const bool real_pilot_ok = sp.rx_packets > 0 && !sp.failsafe &&
+            (uint32_t)(now / 1000ULL - sp.last_rx_ms) <= UDP_FAILSAFE_MS;
+#ifdef DIRECT_ESP32_PWM
+        const bool pid_web_on = s_pid_override_on && !real_pilot_ok;
+        const bool pid_web_arm = pid_web_on && (controller.arm_state != FLIGHT_WAIT_DISARM);
+        const uint16_t pid_web_thr = (pid_web_on && controller.arm_state == FLIGHT_ARMED)
+                                         ? s_pid_override_thr : 0;
+        const int16_t trim_roll_cmd = (int16_t)lroundf((s_roll_trim_deg / 30.0f) * 500.0f);
+        const int16_t trim_pitch_cmd = (int16_t)lroundf((s_pitch_trim_deg / 30.0f) * 500.0f);
+#endif
+
+        // MPU6050 is currently right-side up (+1g on Z when level).
         const flight_control_input_t input = {
             .accel_g = {sample.ax_filt_g, sample.ay_filt_g, sample.az_filt_g},
             .gyro_dps = {sample.gx_filt_dps, sample.gy_filt_dps, sample.gz_filt_dps},
             .dt_s = dt,
             .imu_ok = imu_ok && notifications == 1,
-            .pilot_link_ok = sp.rx_packets > 0 && !sp.failsafe &&
-                (uint32_t)(now / 1000ULL - sp.last_rx_ms) <= UDP_FAILSAFE_MS,
+#ifdef DIRECT_ESP32_PWM
+            .pilot_link_ok = real_pilot_ok || pid_web_on,
+            .pilot_arm = real_pilot_ok ? sp.armed : pid_web_arm,
+            .throttle = real_pilot_ok ? sp.throttle : pid_web_thr,
+            .roll = real_pilot_ok ? sp.roll : trim_roll_cmd,
+            .pitch = real_pilot_ok ? sp.pitch : trim_pitch_cmd,
+            .yaw = real_pilot_ok ? sp.yaw : 0,
+#else
+            .pilot_link_ok = real_pilot_ok,
             .pilot_arm = sp.armed,
             .throttle = sp.throttle,
             .roll = sp.roll,
             .pitch = sp.pitch,
             .yaw = sp.yaw,
+#endif
 #ifdef DIRECT_ESP32_PWM
             .telemetry_fresh = true,
             .fpga_status = direct_armed ? STATUS_ARMED : STATUS_DISARMED,
@@ -269,13 +295,26 @@ static void flight_control_task(void *arg)
             flight_controller_disarm(&controller);
         }
 #endif
-        if ((++ticks % FLIGHT_LOOP_HZ) == 0) {
+        if ((++ticks % 25) == 0) {
 #ifdef DIRECT_ESP32_PWM
-            ESP_LOGI(TAG, "IMU=%d pilot=%d state=%d roll=%.1f pitch=%.1f M=%u,%u,%u,%u",
+            if (s_zero_level_req) {
+                s_zero_level_req = false;
+                s_roll_trim_deg = controller.roll_deg;
+                s_pitch_trim_deg = controller.pitch_deg;
+            }
+            const float disp_roll = controller.roll_deg - s_roll_trim_deg;
+            const float disp_pitch = controller.pitch_deg - s_pitch_trim_deg;
+            char telem[192];
+            snprintf(telem, sizeof(telem),
+                     "IMU=%d pilot=%d state=%d roll=%.1f pitch=%.1f yaw=%.1f M=%u,%u,%u,%u a=%.2f,%.2f,%.2f g=%.1f,%.1f,%.1f\n",
                      input.imu_ok, input.pilot_link_ok, (int)controller.arm_state,
-                     controller.roll_deg, controller.pitch_deg,
+                     disp_roll, disp_pitch, controller.yaw_deg,
                      (unsigned)output.motor[0], (unsigned)output.motor[1],
-                     (unsigned)output.motor[2], (unsigned)output.motor[3]);
+                     (unsigned)output.motor[2], (unsigned)output.motor[3],
+                     sample.ax_filt_g, sample.ay_filt_g, sample.az_filt_g,
+                     sample.gx_filt_dps, sample.gy_filt_dps, sample.gz_filt_dps);
+            ESP_LOGI(TAG, "%s", telem);
+            wifi_udp_send_telemetry(telem);
 #else
             ESP_LOGI(TAG, "IMU=%d pilot=%d telemetry=%d state=%d roll=%.1f pitch=%.1f "
                      "M=%u,%u,%u,%u FPGA=0x%02X CRC=%u",
@@ -314,6 +353,66 @@ static void handle_cli_line(const char *line) {
     } else if (strcasecmp(line, "SCAN") == 0) {
         wifi_udp_scan_networks();
 #ifdef DIRECT_ESP32_PWM
+    } else if (strncasecmp(line, "ALL", 3) == 0 &&
+               (line[3] == '\0' || isspace((unsigned char)line[3]))) {
+        const char *rest = line + 3;
+        while (isspace((unsigned char)*rest)) {
+            rest++;
+        }
+        unsigned int pct = 20;
+        float duration_s = 2.0f;
+        bool valid = true;
+        if (*rest != '\0') {
+            char *endptr = NULL;
+            long parsed = strtol(rest, &endptr, 10);
+            if (endptr == rest || parsed < 0 || parsed > 100) {
+                valid = false;
+            } else {
+                pct = (unsigned int)parsed;
+                if (*endptr == '%') {
+                    endptr++;
+                }
+                while (isspace((unsigned char)*endptr)) {
+                    endptr++;
+                }
+                if (*endptr != '\0') {
+                    char *sec_end = NULL;
+                    float parsed_s = strtof(endptr, &sec_end);
+                    if (sec_end == endptr || parsed_s <= 0.0f || parsed_s > 30.0f) {
+                        valid = false;
+                    } else {
+                        if (*sec_end == 's' || *sec_end == 'S') {
+                            sec_end++;
+                        }
+                        while (isspace((unsigned char)*sec_end)) {
+                            sec_end++;
+                        }
+                        if (*sec_end != '\0') {
+                            valid = false;
+                        }
+                        duration_s = parsed_s;
+                    }
+                }
+            }
+        }
+        if (valid) {
+            if (pct == 0) {
+                s_pid_override_on = false;
+                s_pid_override_thr = 0;
+                s_direct_test_until_us = 0;
+                motor_pwm_all_duty(0);
+                printf("STOP: all motors zero\n");
+            } else {
+                s_direct_test_ch = -1;
+                s_direct_test_duty = (uint32_t)((pct * 1023U + 50U) / 100U);
+                int64_t duration_us = (int64_t)(duration_s * 1000000.0f + 0.5f);
+                s_direct_test_until_us = esp_timer_get_time() + duration_us;
+                printf("ALL: all 4 motors at %u%% (%lu/1023) for %.2gs\n",
+                       pct, (unsigned long)s_direct_test_duty, (double)duration_s);
+            }
+        } else {
+            printf("ERR: use ALL [0-100%%] [0.1-30s]\n");
+        }
     } else if (strcasecmp(line, "TEST20") == 0) {
         s_direct_test_ch = -1;
         s_direct_test_duty = 205;
@@ -389,10 +488,40 @@ static void handle_cli_line(const char *line) {
         s_direct_test_duty = 1023;
         s_direct_test_until_us = esp_timer_get_time() + 5000000LL;
         printf("TEST100: all 4 motors at 100%% (1023/1023) for 5s\n");
+    } else if (strncasecmp(line, "PID", 3) == 0 &&
+               (line[3] == '\0' || isspace((unsigned char)line[3]))) {
+        const char *rest = line + 3;
+        while (isspace((unsigned char)*rest)) {
+            rest++;
+        }
+        if (*rest == '\0' || strcasecmp(rest, "OFF") == 0 || strcasecmp(rest, "0") == 0 ||
+            strcasecmp(rest, "0%") == 0) {
+            s_pid_override_on = false;
+            s_pid_override_thr = 0;
+            motor_pwm_all_duty(0);
+            printf("PID: OFF (disarmed)\n");
+        } else {
+            char *endptr = NULL;
+            long parsed = strtol(rest, &endptr, 10);
+            if (endptr == rest || parsed < 0 || parsed > 100) {
+                printf("ERR: use PID <0-100%%> or PID OFF\n");
+            } else {
+                s_direct_test_until_us = 0;
+                s_pid_override_thr = (uint16_t)(parsed * 10L); // 0..1000
+                s_pid_override_on = (parsed > 0);
+                printf("PID: %s at %ld%% (%u/1000)\n",
+                       s_pid_override_on ? "ON" : "OFF", parsed, (unsigned)s_pid_override_thr);
+            }
+        }
     } else if (strcasecmp(line, "STOP") == 0) {
+        s_pid_override_on = false;
+        s_pid_override_thr = 0;
         s_direct_test_until_us = 0;
         motor_pwm_all_duty(0);
         printf("STOP: all motors zero\n");
+    } else if (strcasecmp(line, "LEVEL") == 0) {
+        s_zero_level_req = true;
+        printf("LEVEL: zeroed roll/pitch reference\n");
 #endif
     } else if (strcasecmp(line, "HELP") == 0) {
         printf("Commands: PING | INFO | STATUS | SCAN | HELP\n");
@@ -463,6 +592,7 @@ void app_main(void) {
     ESP_ERROR_CHECK(ret);
 
     // Core 0: Wi-Fi SoftAP + UDP port 4210 + Serial CLI
+    wifi_udp_set_cmd_handler(handle_cli_line);
     ESP_ERROR_CHECK(wifi_udp_start());
 #ifdef DIRECT_ESP32_PWM
     motor_pwm_init();
@@ -471,13 +601,31 @@ void app_main(void) {
     const flight_control_output_t disarmed = {0};
     (void)fpga_send(&disarmed);
 #endif
-    esp_err_t imu_result = mpu6050_init(&s_imu, FLIGHT_LOOP_HZ, IMU_LPF_CUTOFF_HZ);
-    if (imu_result == ESP_OK) {
-        imu_result = mpu6050_calibrate_gyro(&s_imu, 500, 2);
+    esp_err_t imu_result = ESP_FAIL;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        imu_result = mpu6050_init(&s_imu, FLIGHT_LOOP_HZ, IMU_LPF_CUTOFF_HZ);
+        if (imu_result == ESP_OK) {
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(200));
     }
-    s_imu_ready = imu_result == ESP_OK;
-    if (!s_imu_ready) {
-        ESP_LOGE(TAG, "IMU initialization/calibration failed (%s); outputs will remain disarmed",
+    if (imu_result == ESP_OK) {
+        esp_err_t cal_res = ESP_FAIL;
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            cal_res = mpu6050_calibrate_gyro(&s_imu, 500, 2);
+            if (cal_res == ESP_OK) {
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(250));
+        }
+        s_imu_ready = true;
+        if (cal_res != ESP_OK) {
+            ESP_LOGW(TAG, "Gyro cal failed (%s); continuing with uncalibrated gyro for bench telemetry",
+                     esp_err_to_name(cal_res));
+        }
+    } else {
+        s_imu_ready = false;
+        ESP_LOGE(TAG, "IMU initialization failed after 3 tries (%s); outputs will remain disarmed",
                  esp_err_to_name(imu_result));
     }
     ESP_ERROR_CHECK(xTaskCreatePinnedToCore(serial_cli_task, "serial_cli", 4096, NULL, 2, NULL, 0) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);

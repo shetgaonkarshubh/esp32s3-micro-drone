@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESP32-S3 Madgwick AHRS Live Dashboard</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #131a27;
+    --border: #233047;
+    --text: #e6edf7;
+    --muted: #8494ad;
+    --roll: #38bdf8;
+    --pitch: #f59e0b;
+    --yaw: #a78bfa;
+    --ok: #22c55e;
+    --bad: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    padding: 16px;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  h1 { font-size: 18px; font-weight: 700; letter-spacing: 0.2px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .badge {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--panel);
+    border: 1px solid var(--border);
+  }
+  .badge.ok { border-color: rgba(34,197,94,0.5); color: var(--ok); }
+  .badge.bad { border-color: rgba(239,68,68,0.5); color: var(--bad); }
+  .grid {
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    gap: 14px;
+  }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+  }
+  .panel h2 {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--muted);
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .readouts {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .stat {
+    background: #0e1420;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px;
+    text-align: center;
+  }
+  .stat .label { font-size: 11px; color: var(--muted); }
+  .stat .val { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .roll-c { color: var(--roll); }
+  .pitch-c { color: var(--pitch); }
+  .yaw-c { color: var(--yaw); }
+  canvas { display: block; width: 100%; border-radius: 8px; background: #0a0f18; border: 1px solid #1b2538; }
+  #quadCanvas { height: 260px; }
+  .chart { height: 155px; margin-bottom: 12px; }
+  .chart:last-child { margin-bottom: 0; }
+  .motors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+  .mbar { background: #0e1420; border: 1px solid var(--border); border-radius: 8px; padding: 8px; text-align: center; }
+  .mbar-track { height: 64px; background: #162032; border-radius: 5px; display: flex; align-items: flex-end; overflow: hidden; margin: 6px 0; }
+  .mbar-fill { width: 100%; background: linear-gradient(180deg, #38bdf8, #0284c7); transition: height 0.08s linear; }
+  .mbar input[type=range] { width: 100%; margin: 4px 0; accent-color: #38bdf8; }
+  .mbar button { width: 100%; padding: 4px 6px; font-size: 11px; margin-top: 2px; }
+  .all-ctrl {
+    margin-top: 12px;
+    background: #0e1420;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+  }
+  .all-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    margin-bottom: 6px;
+  }
+  .all-row input[type=range] { flex: 1; accent-color: #22c55e; }
+  .all-row input[type=number] {
+    width: 56px;
+    background: #131a27;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 3px 5px;
+    font-size: 12px;
+    text-align: center;
+  }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  button {
+    flex: 1 1 auto;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: #1a2436;
+    color: var(--text);
+    cursor: pointer;
+  }
+  button:hover { background: #24324b; }
+  button.primary { background: #0284c7; border-color: #38bdf8; }
+  button.danger { background: #7f1d1d; border-color: #ef4444; }
+  .legend { display: flex; gap: 10px; font-size: 11px; text-transform: none; letter-spacing: 0; }
+  #logBox {
+    margin-top: 10px;
+    font-family: ui-monospace, monospace;
+    font-size: 11px;
+    color: var(--muted);
+    background: #0a0f18;
+    border: 1px solid #1b2538;
+    border-radius: 6px;
+    padding: 6px 8px;
+    min-height: 28px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>ESP32-S3 Madgwick 6-DOF AHRS</h1>
+  <div class="badges">
+    <span id="connBadge" class="badge bad">DISCONNECTED</span>
+    <span id="imuBadge" class="badge bad">IMU: 0</span>
+    <span id="stateBadge" class="badge">STATE: 0</span>
+    <span id="hzBadge" class="badge">0.0 Hz</span>
+  </div>
+</header>
+
+<div class="grid">
+  <div class="panel">
+    <h2>3D Attitude (Quad-X)</h2>
+    <canvas id="quadCanvas" width="330" height="260"></canvas>
+    <div class="readouts">
+      <div class="stat"><div class="label">ROLL</div><div id="rollVal" class="val roll-c">0.0°</div></div>
+      <div class="stat"><div class="label">PITCH</div><div id="pitchVal" class="val pitch-c">0.0°</div></div>
+      <div class="stat"><div class="label">YAW</div><div id="yawVal" class="val yaw-c">0.0°</div></div>
+    </div>
+    <div class="motors">
+      <div class="mbar">
+        <div class="label">M1 FL</div>
+        <div class="mbar-track"><div id="m0" class="mbar-fill" style="height:0%"></div></div>
+        <div id="m0v" class="label">0</div>
+        <input id="s0" type="range" min="0" max="100" value="25" oninput="updSlider(0)">
+        <div id="sv0" class="label">25%</div>
+        <button onclick="runMotor(1, 0)">Run M1</button>
+      </div>
+      <div class="mbar">
+        <div class="label">M2 FR</div>
+        <div class="mbar-track"><div id="m1" class="mbar-fill" style="height:0%"></div></div>
+        <div id="m1v" class="label">0</div>
+        <input id="s1" type="range" min="0" max="100" value="25" oninput="updSlider(1)">
+        <div id="sv1" class="label">25%</div>
+        <button onclick="runMotor(2, 1)">Run M2</button>
+      </div>
+      <div class="mbar">
+        <div class="label">M3 RR</div>
+        <div class="mbar-track"><div id="m2" class="mbar-fill" style="height:0%"></div></div>
+        <div id="m2v" class="label">0</div>
+        <input id="s2" type="range" min="0" max="100" value="25" oninput="updSlider(2)">
+        <div id="sv2" class="label">25%</div>
+        <button onclick="runMotor(3, 2)">Run M3</button>
+      </div>
+      <div class="mbar">
+        <div class="label">M4 RL</div>
+        <div class="mbar-track"><div id="m3" class="mbar-fill" style="height:0%"></div></div>
+        <div id="m3v" class="label">0</div>
+        <input id="s3" type="range" min="0" max="100" value="25" oninput="updSlider(3)">
+        <div id="sv3" class="label">25%</div>
+        <button onclick="runMotor(4, 3)">Run M4</button>
+      </div>
+    </div>
+    <div class="all-ctrl" style="border-color:#1e3a5f">
+      <div class="all-row">
+        <span class="label" style="min-width:60px;color:#38bdf8;font-weight:700">PID PWM</span>
+        <input id="pidSlider" type="range" min="0" max="100" value="35" oninput="updPidSlider()">
+        <strong id="pidVal" style="min-width:38px;text-align:right;color:#38bdf8">35%</strong>
+      </div>
+      <div class="all-row" style="margin-bottom:0">
+        <span id="pidStatus" class="label" style="font-weight:700">PID: OFF</span>
+        <button class="primary" style="background:#15803d;border-color:#22c55e" onclick="pidOn()">PID ON</button>
+        <button class="danger" onclick="pidOff()">PID OFF</button>
+      </div>
+    </div>
+    <div class="all-ctrl">
+      <div class="all-row">
+        <span class="label" style="min-width:60px">ALL PWM</span>
+        <input id="allSlider" type="range" min="0" max="100" value="25" oninput="updAllSlider()">
+        <strong id="allVal" style="min-width:38px;text-align:right">25%</strong>
+      </div>
+      <div class="all-row" style="margin-bottom:0">
+        <span class="label">Duration (s)</span>
+        <input id="durSec" type="number" min="0.1" max="30" step="0.5" value="2">
+        <button class="primary" onclick="runAll()">All ON</button>
+        <button class="danger" onclick="sendCmd('STOP')">All OFF</button>
+      </div>
+    </div>
+    <div class="controls">
+      <button onclick="sendCmd('LEVEL')">Zero Level</button>
+      <button onclick="sendCmd('SEQ20')">Seq 20%</button>
+    </div>
+    <div id="logBox">Waiting for telemetry...</div>
+  </div>
+
+  <div class="panel">
+    <h2>
+      <span>Euler Angles (deg)</span>
+      <span class="legend"><span class="roll-c">● Roll</span><span class="pitch-c">● Pitch</span><span class="yaw-c">● Yaw</span></span>
+    </h2>
+    <canvas id="angleChart" class="chart" width="800" height="155"></canvas>
+
+    <h2>
+      <span>Accelerometer (g)</span>
+      <span class="legend"><span style="color:#f87171">● X</span><span style="color:#4ade80">● Y</span><span style="color:#60a5fa">● Z</span></span>
+    </h2>
+    <canvas id="accelChart" class="chart" width="800" height="155"></canvas>
+
+    <h2>
+      <span>Gyroscope (deg/s)</span>
+      <span class="legend"><span style="color:#f87171">● X</span><span style="color:#4ade80">● Y</span><span style="color:#60a5fa">● Z</span></span>
+    </h2>
+    <canvas id="gyroChart" class="chart" width="800" height="155"></canvas>
+  </div>
+</div>
+
+<script>
+const MAX_PTS = 200;
+const hist = {
+  roll: [], pitch: [], yaw: [],
+  ax: [], ay: [], az: [],
+  gx: [], gy: [], gz: [],
+};
+let latest = { roll: 0, pitch: 0, yaw: 0 };
+let msgCount = 0;
+let lastHzTime = performance.now();
+
+function push(arr, v) {
+  arr.push(v);
+  if (arr.length > MAX_PTS) arr.shift();
+}
+
+let pidActive = false;
+
+function updPidSlider() {
+  const v = document.getElementById('pidSlider').value;
+  document.getElementById('pidVal').textContent = v + '%';
+  if (pidActive) {
+    sendCmd(`PID ${v}`);
+  }
+}
+
+function pidOn() {
+  const v = document.getElementById('pidSlider').value;
+  pidActive = parseInt(v, 10) > 0;
+  sendCmd(`PID ${v}`);
+}
+
+function pidOff() {
+  pidActive = false;
+  sendCmd('PID OFF');
+}
+
+function getDur() {
+  const v = parseFloat(document.getElementById('durSec').value);
+  if (!isFinite(v) || v <= 0) return 2;
+  return Math.min(30, Math.max(0.1, v));
+}
+
+function updSlider(i) {
+  document.getElementById('sv' + i).textContent = document.getElementById('s' + i).value + '%';
+}
+
+function updAllSlider() {
+  const v = document.getElementById('allSlider').value;
+  document.getElementById('allVal').textContent = v + '%';
+  for (let i = 0; i < 4; i++) {
+    document.getElementById('s' + i).value = v;
+    document.getElementById('sv' + i).textContent = v + '%';
+  }
+}
+
+function runMotor(ch, idx) {
+  const pct = document.getElementById('s' + idx).value;
+  sendCmd(`M${ch} ${pct} ${getDur()}`);
+}
+
+function runAll() {
+  const pct = document.getElementById('allSlider').value;
+  sendCmd(`ALL ${pct} ${getDur()}`);
+}
+
+function sendCmd(cmd) {
+  fetch('/cmd', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cmd }),
+  }).catch(() => {});
+}
+
+function syncCanvasSize(c) {
+  const rect = c.getBoundingClientRect();
+  const w = Math.max(100, Math.round(rect.width));
+  const h = Math.max(80, Math.round(rect.height));
+  if (c.width !== w || c.height !== h) {
+    c.width = w;
+    c.height = h;
+  }
+}
+
+function drawChart(canvasId, series, colors, minY, maxY, unit) {
+  const c = document.getElementById(canvasId);
+  syncCanvasSize(c);
+  const ctx = c.getContext('2d');
+  const w = c.width, h = c.height;
+  ctx.clearRect(0, 0, w, h);
+
+  ctx.strokeStyle = '#1b263b';
+  ctx.lineWidth = 1;
+  ctx.fillStyle = '#64748b';
+  ctx.font = '11px ui-monospace, monospace';
+  for (let i = 0; i <= 4; i++) {
+    const y = (h - 20) * (i / 4) + 10;
+    const val = maxY - (maxY - minY) * (i / 4);
+    ctx.beginPath(); ctx.moveTo(42, y); ctx.lineTo(w - 8, y); ctx.stroke();
+    ctx.fillText(val.toFixed(1) + unit, 4, y + 4);
+  }
+
+  const zeroY = 10 + (h - 20) * (maxY / (maxY - minY));
+  if (zeroY >= 10 && zeroY <= h - 10) {
+    ctx.strokeStyle = '#334155';
+    ctx.beginPath(); ctx.moveTo(42, zeroY); ctx.lineTo(w - 8, zeroY); ctx.stroke();
+  }
+
+  const plotW = w - 50;
+  series.forEach((arr, idx) => {
+    if (arr.length < 2) return;
+    ctx.strokeStyle = colors[idx];
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < arr.length; i++) {
+      const x = 42 + (i / (MAX_PTS - 1)) * plotW;
+      const clamped = Math.max(minY, Math.min(maxY, arr[i]));
+      const y = 10 + (h - 20) * ((maxY - clamped) / (maxY - minY));
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  });
+}
+
+function rotPt(p, r, pt, yw) {
+  let [x, y, z] = p;
+  // Roll (X)
+  let cr = Math.cos(r), sr = Math.sin(r);
+  let y1 = y * cr - z * sr, z1 = y * sr + z * cr;
+  y = y1; z = z1;
+  // Pitch (Y)
+  let cp = Math.cos(pt), sp = Math.sin(pt);
+  let x1 = x * cp + z * sp, z2 = -x * sp + z * cp;
+  x = x1; z = z2;
+  // Yaw (Z)
+  let cy = Math.cos(yw), sy = Math.sin(yw);
+  let x2 = x * cy - y * sy, y2 = x * sy + y * cy;
+  return [x2, y2, z];
+}
+
+function drawQuad(rollDeg, pitchDeg, yawDeg) {
+  const c = document.getElementById('quadCanvas');
+  syncCanvasSize(c);
+  const ctx = c.getContext('2d');
+  const w = c.width, h = c.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const cx = w / 2, cy = h / 2 + 8;
+  const r = rollDeg * Math.PI / 180;
+  const p = pitchDeg * Math.PI / 180;
+  const y = yawDeg * Math.PI / 180;
+
+  const proj = (v) => {
+    // Camera looking from slightly above/behind
+    const scale = 2.6 / (4.2 - v[2]);
+    return [cx + v[1] * -120 * scale, cy - (v[2] * 0.85 - v[0] * 0.35) * 120 * scale];
+  };
+
+  // Subtle horizon grid
+  ctx.strokeStyle = '#162033';
+  ctx.lineWidth = 1;
+  for (let i = -2; i <= 2; i++) {
+    let a = proj([-1.2, i * 0.6, -0.5]), b = proj([1.2, i * 0.6, -0.5]);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    let d = proj([i * 0.6, -1.2, -0.5]), e = proj([i * 0.6, 1.2, -0.5]);
+    ctx.beginPath(); ctx.moveTo(d[0], d[1]); ctx.lineTo(e[0], e[1]); ctx.stroke();
+  }
+
+  const arms = [
+    { name: 'M1', p: [ 0.78,  0.78, 0], col: '#38bdf8' }, // FL
+    { name: 'M2', p: [ 0.78, -0.78, 0], col: '#38bdf8' }, // FR
+    { name: 'M3', p: [-0.78, -0.78, 0], col: '#f59e0b' }, // RR
+    { name: 'M4', p: [-0.78,  0.78, 0], col: '#f59e0b' }, // RL
+  ];
+  const center = proj(rotPt([0, 0, 0], r, p, y));
+  const nose = proj(rotPt([1.05, 0, 0], r, p, y));
+
+  // Nose arrow
+  ctx.strokeStyle = '#22c55e';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(center[0], center[1]); ctx.lineTo(nose[0], nose[1]); ctx.stroke();
+
+  // Arms + rotors
+  arms.forEach(a => {
+    const tip = proj(rotPt(a.p, r, p, y));
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(center[0], center[1]); ctx.lineTo(tip[0], tip[1]); ctx.stroke();
+    ctx.fillStyle = a.col;
+    ctx.beginPath(); ctx.arc(tip[0], tip[1], 14, 0, Math.PI * 2); ctx.strokeStyle = a.col; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = 'rgba(56,189,248,0.16)';
+    ctx.fill();
+    ctx.fillStyle = '#e6edf7';
+    ctx.font = 'bold 10px ui-monospace, monospace';
+    ctx.fillText(a.name, tip[0] - 7, tip[1] + 3);
+  });
+
+  ctx.fillStyle = '#e6edf7';
+  ctx.beginPath(); ctx.arc(center[0], center[1], 7, 0, Math.PI * 2); ctx.fill();
+}
+
+function render() {
+  drawQuad(latest.roll, latest.pitch, latest.yaw);
+  drawChart('angleChart', [hist.roll, hist.pitch, hist.yaw], ['#38bdf8', '#f59e0b', '#a78bfa'], -90, 90, '°');
+  drawChart('accelChart', [hist.ax, hist.ay, hist.az], ['#f87171', '#4ade80', '#60a5fa'], -2, 2, 'g');
+  drawChart('gyroChart',  [hist.gx, hist.gy, hist.gz], ['#f87171', '#4ade80', '#60a5fa'], -150, 150, '');
+  requestAnimationFrame(render);
+}
+
+const ev = new EventSource('/events');
+ev.onmessage = (e) => {
+  const d = JSON.parse(e.data);
+  const cb = document.getElementById('connBadge');
+  if (d.type === 'log') {
+    document.getElementById('logBox').textContent = d.line;
+    return;
+  }
+  if (d.connected) {
+    cb.textContent = 'CONNECTED'; cb.className = 'badge ok';
+  } else {
+    cb.textContent = 'DISCONNECTED'; cb.className = 'badge bad';
+    return;
+  }
+  if (d.type !== 'telemetry') return;
+
+  const logBox = document.getElementById('logBox');
+  if (logBox.textContent === 'Waiting for telemetry...') {
+    logBox.textContent = 'Streaming live 20 Hz Madgwick telemetry';
+  }
+  latest = d;
+  msgCount++;
+  const now = performance.now();
+  if (now - lastHzTime >= 1000) {
+    document.getElementById('hzBadge').textContent = (msgCount * 1000 / (now - lastHzTime)).toFixed(1) + ' Hz';
+    msgCount = 0; lastHzTime = now;
+  }
+
+  const ib = document.getElementById('imuBadge');
+  ib.textContent = 'IMU: ' + d.imu;
+  ib.className = d.imu ? 'badge ok' : 'badge bad';
+  document.getElementById('stateBadge').textContent = 'STATE: ' + d.state;
+  const ps = document.getElementById('pidStatus');
+  if (d.state === 3) {
+    ps.textContent = 'PID: ARMED';
+    ps.style.color = '#22c55e';
+  } else {
+    ps.textContent = 'PID: OFF';
+    ps.style.color = '#8494ad';
+  }
+
+  document.getElementById('rollVal').textContent = d.roll.toFixed(1) + '°';
+  document.getElementById('pitchVal').textContent = d.pitch.toFixed(1) + '°';
+  document.getElementById('yawVal').textContent = d.yaw.toFixed(1) + '°';
+
+  d.m.forEach((v, i) => {
+    document.getElementById('m' + i).style.height = Math.round((v / 1023) * 100) + '%';
+    document.getElementById('m' + i + 'v').textContent = v;
+  });
+
+  push(hist.roll, d.roll); push(hist.pitch, d.pitch); push(hist.yaw, d.yaw);
+  push(hist.ax, d.a[0]); push(hist.ay, d.a[1]); push(hist.az, d.a[2]);
+  push(hist.gx, d.g[0]); push(hist.gy, d.g[1]); push(hist.gz, d.g[2]);
+};
+
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

@@ -13,6 +13,7 @@ extern "C" {
 #define DRONE_AP_CHANNEL   1
 #define DRONE_AP_MAX_CONN  2
 #define DRONE_UDP_PORT     4210
+#define DRONE_TELEM_PORT   4211
 #define UDP_FAILSAFE_MS    400
 
 typedef struct {
@@ -48,6 +49,16 @@ void wifi_udp_scan_networks(void);
  * @brief Print current SoftAP IP, MAC, and UDP link status to stdout.
  */
 void wifi_udp_print_status(void);
+
+/**
+ * @brief Register callback for ASCII commands sent over UDP as "CMD:<command>".
+ */
+void wifi_udp_set_cmd_handler(void (*handler)(const char *cmd));
+
+/**
+ * @brief Send a telemetry line over UDP port 4211 to the latest peer IP.
+ */
+void wifi_udp_send_telemetry(const char *line);
 
 #ifdef __cplusplus
 }

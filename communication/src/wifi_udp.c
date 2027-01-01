@@ -20,6 +20,10 @@
 static const char *TAG = "wifi_udp";
 
 static portMUX_TYPE s_setpoint_mux = portMUX_INITIALIZER_UNLOCKED;
+static int s_udp_sock = -1;
+static struct sockaddr_in s_peer_addr;
+static bool s_has_peer = false;
+static void (*s_cmd_handler)(const char *cmd) = NULL;
 static flight_setpoint_t s_setpoint = {
     .throttle = 0,
     .roll = 0,
@@ -127,17 +131,44 @@ static void udp_rx_task(void *arg) {
         vTaskDelete(NULL);
         return;
     }
+    s_udp_sock = sock;
 
     uint8_t rx_buf[128];
     struct sockaddr_in src_addr;
     socklen_t socklen = sizeof(src_addr);
 
     while (1) {
+        socklen = sizeof(src_addr);
         int len = recvfrom(sock, rx_buf, sizeof(rx_buf), 0,
                            (struct sockaddr *)&src_addr, &socklen);
         if (len < 0) {
             ESP_LOGW(TAG, "recvfrom error (errno=%d)", errno);
             vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
+
+        /* Remember peer IP for UDP telemetry replies on DRONE_TELEM_PORT. */
+        taskENTER_CRITICAL(&s_setpoint_mux);
+        s_peer_addr = src_addr;
+        s_peer_addr.sin_port = htons(DRONE_TELEM_PORT);
+        s_has_peer = true;
+        taskEXIT_CRITICAL(&s_setpoint_mux);
+
+        if (len > 4 && len < 64 && strncmp((const char *)rx_buf, "CMD:", 4) == 0) {
+            char cmd[64];
+            size_t clen = (size_t)(len - 4);
+            memcpy(cmd, rx_buf + 4, clen);
+            cmd[clen] = '\0';
+            while (clen > 0 && (cmd[clen - 1] == '\n' || cmd[clen - 1] == '\r' || cmd[clen - 1] == ' ')) {
+                cmd[--clen] = '\0';
+            }
+            if (clen > 0 && s_cmd_handler != NULL) {
+                s_cmd_handler(cmd);
+            }
+            continue;
+        }
+
+        if (len >= 5 && len < 16 && strncmp((const char *)rx_buf, "HELLO", 5) == 0) {
             continue;
         }
 
@@ -243,7 +274,7 @@ void wifi_udp_scan_networks(void) {
                i + 1,
                (const char *)list[i].ssid,
                list[i].rssi,
-               list[i].primary,
+               list[i].primary,!
                (list[i].authmode == WIFI_AUTH_OPEN) ? "OPEN" : "SECURED");
     }
     free(list);
@@ -265,4 +296,25 @@ void wifi_udp_print_status(void) {
            sp.armed ? 1 : 0,
            sp.failsafe ? 1 : 0,
            sp.throttle, sp.roll, sp.pitch, sp.yaw);
+}
+
+void wifi_udp_set_cmd_handler(void (*handler)(const char *cmd)) {
+    s_cmd_handler = handler;
+}
+
+void wifi_udp_send_telemetry(const char *line) {
+    if (s_udp_sock < 0 || line == NULL) {
+        return;
+    }
+    struct sockaddr_in dst;
+    bool has_peer;
+    taskENTER_CRITICAL(&s_setpoint_mux);
+    has_peer = s_has_peer;
+    dst = s_peer_addr;
+    taskEXIT_CRITICAL(&s_setpoint_mux);
+    if (!has_peer) {
+        return;
+    }
+    (void)sendto(s_udp_sock, line, strlen(line), MSG_DONTWAIT,
+                 (struct sockaddr *)&dst, sizeof(dst));
 }

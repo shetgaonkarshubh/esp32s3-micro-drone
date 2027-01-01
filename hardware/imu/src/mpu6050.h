@@ -10,9 +10,9 @@ extern "C" {
 
 // ESP32-S3-N16R8 safe I2C pins for GY-521 (MPU-6050)
 #define MPU6050_I2C_PORT      I2C_NUM_0
-#define MPU6050_I2C_SDA_PIN   9
-#define MPU6050_I2C_SCL_PIN   8
-#define MPU6050_I2C_FREQ_HZ   400000
+#define MPU6050_I2C_SDA_PIN   8
+#define MPU6050_I2C_SCL_PIN   9
+#define MPU6050_I2C_FREQ_HZ   100000
 #define MPU6050_I2C_ADDR      0x68
 
 typedef struct {

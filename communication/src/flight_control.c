@@ -9,9 +9,9 @@
 #define MAX_RATE_DPS          180.0f
 #define MAX_YAW_RATE_DPS      120.0f
 #define ANGLE_KP              4.0f
-#define ATTITUDE_TAU_S        0.10f
-#define DERIVATIVE_TAU_S      0.025f
+#define MADGWICK_BETA         0.08f
 #define ARM_TIMEOUT_S         0.30f
+#define DERIVATIVE_TAU_S      0.025f
 #define MAX_DUTY              1023.0f
 
 // Initial conservative gains in PWM counts per angular rate unit.
@@ -35,6 +35,7 @@ void flight_controller_init(flight_controller_t *controller)
 {
     memset(controller, 0, sizeof(*controller));
     controller->arm_state = FLIGHT_WAIT_DISARM;
+    madgwick_init(&controller->ahrs, MADGWICK_BETA);
 }
 
 void flight_controller_disarm(flight_controller_t *controller)
@@ -75,38 +76,23 @@ static bool update_attitude(flight_controller_t *controller,
         if (fabsf(accel_roll) >= 75.0f || fabsf(accel_pitch) >= 75.0f) {
             return false;
         }
-        controller->roll_deg = accel_roll;
-        controller->pitch_deg = accel_pitch;
+        madgwick_init_from_accel(&controller->ahrs, ax, ay, az);
+        madgwick_get_euler_deg(&controller->ahrs, &controller->roll_deg,
+                               &controller->pitch_deg, &controller->yaw_deg);
         controller->attitude_valid = true;
         return true;
     }
 
-    // Body-rate prediction converted to Euler roll/pitch rates.
-    const float phi = controller->roll_deg / RAD_TO_DEG;
-    const float theta = controller->pitch_deg / RAD_TO_DEG;
-    const float sin_phi = sinf(phi);
-    const float cos_phi = cosf(phi);
-    const float cross_rate = sin_phi * input->gyro_dps[1] +
-                             cos_phi * input->gyro_dps[2];
-    const float dt = input->dt_s;
-    float roll = controller->roll_deg +
-                 (input->gyro_dps[0] + tanf(theta) * cross_rate) * dt;
-    float pitch = controller->pitch_deg +
-                  (cos_phi * input->gyro_dps[1] - sin_phi * input->gyro_dps[2]) * dt;
-
-    if (accel_reliable) {
-        const float correction = dt / (ATTITUDE_TAU_S + dt);
-        // Wrap roll correction near the -180/+180 boundary.
-        float delta = remainderf(accel_roll - roll, 360.0f);
-        roll += correction * delta;
-        pitch += correction * (accel_pitch - pitch);
-    }
-    controller->roll_deg = remainderf(roll, 360.0f);
-    controller->pitch_deg = pitch;
-    // This is a near-level attitude controller; reject singular or inverted poses.
-    if (!isfinite(roll) || !isfinite(pitch) || fabsf(pitch) >= 75.0f ||
+    madgwick_update_imu(&controller->ahrs,
+                        input->gyro_dps[0], input->gyro_dps[1], input->gyro_dps[2],
+                        ax, ay, az, input->dt_s);
+    madgwick_get_euler_deg(&controller->ahrs, &controller->roll_deg,
+                           &controller->pitch_deg, &controller->yaw_deg);
+    if (!isfinite(controller->roll_deg) || !isfinite(controller->pitch_deg) ||
+        fabsf(controller->pitch_deg) >= 75.0f ||
         fabsf(controller->roll_deg) >= 75.0f) {
         controller->attitude_valid = false;
+        madgwick_reset(&controller->ahrs);
         return false;
     }
     return true;
